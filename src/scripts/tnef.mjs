@@ -1653,10 +1653,17 @@ export function tnef_parse(instrm, msg_header, listener, _prefs) {
     }
     // This signals the beginning of a file
     if (pkg.cur_attr.name == TNEF_ATTR_ATTACH_REND_DATA) {
-      if (pkg.cur_file)
+      if (pkg.cur_file) {
         tnef_file_notify(pkg.cur_file, listener, true);
-      else
+        // Record the completed attachment's name only once the next attachment
+        // starts. Pushing after every attribute lets an attachment collide with
+        // its own interim name (AttachTitle vs the later AttachLongFilename
+        // property) and append a spurious suffix such as "image001.png0".
+        if (pkg.cur_file.name && pkg.cur_file.len > 0)
+          pkg.files.push(pkg.cur_file.name);
+      } else {
         tnef_log_msg("starting file sub-attachment", 7);
+      }
       pkg.cur_file = new TnefFile(pkg);
     }
     // Add the data to our lists.
@@ -1718,10 +1725,6 @@ export function tnef_parse(instrm, msg_header, listener, _prefs) {
         if (!pkg.cur_file)
           pkg.cur_file = new TnefFile(pkg);
         tnef_file_add_attr(pkg.cur_file, pkg.files, pkg.cur_attr, pkg, listener);
-
-        // remember attachment file name to avoid collisions
-        if (pkg.cur_file.name && pkg.cur_file.len > 0)
-          pkg.files.push(pkg.cur_file.name);
         break;
       default:
         tnef_log_msg("Invalid lvl type on attribute: " + pkg.cur_attr.lvl_type, 5);

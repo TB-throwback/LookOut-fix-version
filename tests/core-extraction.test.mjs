@@ -30,6 +30,10 @@ import {
   buildTnef,
   codepageAttribute,
   latin1,
+  MAPI_PROP,
+  mapiPropsAttribute,
+  mapiStringProperty,
+  richAttachmentAttributes,
 } from "./helpers/tnef-builder.mjs";
 import { extractTnef, parseTnef } from "./helpers/parser-loader.mjs";
 
@@ -105,6 +109,47 @@ test("E03 duplicate filenames receive deterministic unique names", async () => {
   assert.notEqual(
     Buffer.from(firstRun[0].bytes).toString(),
     Buffer.from(firstRun[1].bytes).toString(),
+  );
+});
+
+test("E03 regression: rich-message attribute order does not invent filename suffixes", async () => {
+  // Outlook writes the attachment's MAPI property block (AttachLongFilename)
+  // after AttachData, and repeats the name in the 8-bit AttachTitle. An
+  // attachment must not collide with its own interim name.
+  const distinct = buildTnef([
+    ...richAttachmentAttributes({ filename: "image001.png", data: [1, 2, 3] }),
+    ...richAttachmentAttributes({ filename: "image002.png", data: [4, 5, 6] }),
+  ]);
+  const distinctRecords = await parseTnef(distinct);
+  assert.deepEqual(
+    distinctRecords.map((record) => record.filename),
+    ["image001.png", "image002.png"],
+  );
+
+  // Genuine duplicate names must still be de-duplicated in this order.
+  const duplicates = buildTnef([
+    ...richAttachmentAttributes({ filename: "report.pdf", data: [1, 2, 3] }),
+    ...richAttachmentAttributes({ filename: "report.pdf", data: [4, 5, 6] }),
+  ]);
+  const duplicateRecords = await parseTnef(duplicates);
+  assert.deepEqual(
+    duplicateRecords.map((record) => record.filename),
+    ["report.pdf", "report.pdf0"],
+  );
+});
+
+test("E03 regression: rich message with an HTML body keeps decoded names intact", async () => {
+  const input = buildTnef([
+    mapiPropsAttribute([
+      mapiStringProperty(MAPI_PROP.BODY_HTML, "<p>hello</p>", { unicode: true }),
+    ]),
+    ...richAttachmentAttributes({ filename: "image001.png", data: [1, 2, 3] }),
+  ]);
+
+  const records = await parseTnef(input);
+  assert.deepEqual(
+    records.map((record) => record.filename),
+    ["body_part_0.html", "image001.png"],
   );
 });
 

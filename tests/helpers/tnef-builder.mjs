@@ -662,3 +662,43 @@ export function attachmentAttributes({
 
   return attributes;
 }
+
+// Builds an attachment in the attribute order Outlook uses for rich (HTML/RTF)
+// messages: RendData, then the 8-bit Title, then the Data, then the MAPI
+// property block (AttachLongFilename) last, as [MS-OXTNEF] requires. This
+// exercises the filename de-duplication path where the long filename is munged
+// after AttachData has already been seen. Outlook writes the same string to
+// both the title and the long filename, which is what exposes the bug fixed in
+// tnef_parse(): an attachment must not collide with its own interim name.
+export function richAttachmentAttributes({ filename, data = [] }) {
+  return [
+    tnefAttribute(
+      LVL_ATTACHMENT,
+      TNEF_ATTR.ATTACH_REND_DATA,
+      TNEF_TYPE.BYTE,
+      [0],
+    ),
+    tnefAttribute(
+      LVL_ATTACHMENT,
+      TNEF_ATTR.ATTACH_TITLE,
+      TNEF_TYPE.STRING,
+      latin1(filename),
+    ),
+    tnefAttribute(
+      LVL_ATTACHMENT,
+      TNEF_ATTR.ATTACH_DATA,
+      TNEF_TYPE.BYTE,
+      data,
+    ),
+    tnefAttribute(
+      LVL_ATTACHMENT,
+      TNEF_ATTR.ATTACHMENT,
+      TNEF_TYPE.BYTE,
+      buildMapi([
+        mapiStringProperty(MAPI_PROP.ATTACH_LONG_FILENAME, filename, {
+          unicode: true,
+        }),
+      ]),
+    ),
+  ];
+}
