@@ -77,7 +77,9 @@ npm run tb:functional -- --channel stable --relax-max-version --timeout 180
 - **Assertion** opens each message and reads the live attachment list
   (`currentAttachments`), which is where LookOut adds its decoded files. Scenarios
   may also declare `expectTypes` to assert an attachment's live MIME type (used
-  by `inferred-mime-attachment` for #111 and `embedded-message` for #96).
+  by `inferred-mime-attachment` for #111 and `embedded-message` for #96) and
+  `expectEmlContains` to read a rebuilt `.eml` back and assert its content
+  (`embedded-message`).
 
 The chrome-scope scripts are version-sensitive; they are exercised in CI
 (`functional` job) and expected to be iterated there. Additional scenarios
