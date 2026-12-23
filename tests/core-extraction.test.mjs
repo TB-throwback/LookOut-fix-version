@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   attachmentAttributes,
+  attachmentDateAttribute,
   buildTnef,
   codepageAttribute,
   latin1,
@@ -127,4 +128,33 @@ test("E06 disable_filename_character_set bypasses codepage conversion", async ()
     disable_filename_character_set: true,
   });
   assert.equal(bypassed[0].filename, "\u0080.txt");
+});
+
+test("E08 attachment callback exposes declared date and metadata", async () => {
+  const expectedDate = new Date(2025, 0, 2, 3, 4, 5);
+  const input = buildTnef([
+    ...attachmentAttributes({
+      filename: "dated.txt",
+      data: "dated contents",
+      mimeType: "text/plain",
+    }),
+    attachmentDateAttribute({
+      year: 2025,
+      month: 1,
+      day: 2,
+      hour: 3,
+      minute: 4,
+      second: 5,
+    }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].filename, "dated.txt");
+  assert.equal(records[0].contentType, "text/plain");
+  assert.equal(records[0].length, 14);
+  assert.ok(records[0].date instanceof Date);
+  assert.equal(records[0].date.getTime(), expectedDate.getTime());
+  assert.equal(Buffer.from(records[0].bytes).toString(), "dated contents");
 });

@@ -17,6 +17,7 @@ export const TNEF_ATTR = {
   BODY: 0x800c,
   ATTACH_DATA: 0x800f,
   ATTACH_TITLE: 0x8010,
+  ATTACH_MODIFY_DATE: 0x8013,
   ATTACH_REND_DATA: 0x9002,
   MAPI_PROPS: 0x9003,
   ATTACHMENT: 0x9005,
@@ -105,6 +106,31 @@ export function codepageAttribute(codePage) {
     TNEF_ATTR.OEM_CODEPAGE,
     TNEF_TYPE.DWORD,
     uint32(codePage),
+  );
+}
+
+export function attachmentDateAttribute({
+  year,
+  month,
+  day,
+  hour,
+  minute,
+  second,
+  dayOfWeek = 0,
+}) {
+  return tnefAttribute(
+    LVL_ATTACHMENT,
+    TNEF_ATTR.ATTACH_MODIFY_DATE,
+    TNEF_TYPE.DATE,
+    [
+      ...uint16(year),
+      ...uint16(month),
+      ...uint16(day),
+      ...uint16(hour),
+      ...uint16(minute),
+      ...uint16(second),
+      ...uint16(dayOfWeek),
+    ],
   );
 }
 

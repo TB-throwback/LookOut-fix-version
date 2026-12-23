@@ -466,7 +466,7 @@ function tnef_file_add_attr(file, files, attr, pkg, listener) {
   // we only care about some things... we will skip most attributes
   switch (attr.name) {
     case TNEF_ATTR_ATTACH_MODIFY_DATE:
-      file.dt = tnef_attr_parse_date(attr);
+      file.date = tnef_attr_parse_date(attr);
       break;
 
     case TNEF_ATTR_ATTACHMENT:
@@ -498,7 +498,7 @@ function tnef_file_add_attr(file, files, attr, pkg, listener) {
 
 function tnef_date_parse(buf) {
   // yr, mo, da, hr, mi, se
-  return (new Date(GETINT16(buf, 0), GETINT16(buf, 2), GETINT16(buf, 4),
+  return (new Date(GETINT16(buf, 0), GETINT16(buf, 2) - 1, GETINT16(buf, 4),
     GETINT16(buf, 6), GETINT16(buf, 8), GETINT16(buf, 10)));
 }
 
