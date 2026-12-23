@@ -338,9 +338,11 @@ function tnef_file_name_used(fname, files) {
   if (!files)
     return (0);
 
-  for (i = 0; i < files.length; i++)
-    if (files[i].name == fname)
+  for (i = 0; i < files.length; i++) {
+    var existing = typeof files[i] == "string" ? files[i] : files[i]?.name;
+    if (existing == fname)
       return (1);
+  }
   return (0);
 }
 
@@ -565,7 +567,7 @@ function tnef_attr_check_checksum(attr, checksum) {
 function tnef_attr_incomplete(attr) {
   assert(attr);
 
-  return (attr.len >= 0 && !(attr.buf && attr.buf.length == attr.len));
+  return (attr.len >= 0 && (attr.buf == null || attr.buf.length != attr.len));
 }
 
 
@@ -1011,10 +1013,9 @@ TnefListenerInterface.prototype = {
 }
 
 function TnefPackage() {
+  this.files = [];
 }
 TnefPackage.prototype = {
-  files: Array(),
-
   msg_class: null,
   cur_file: null,
   cur_attr: null,

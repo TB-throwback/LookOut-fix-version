@@ -1,8 +1,8 @@
-import { tnef_parse } from "/scripts/tnef.mjs"
+import { tnef_parse } from "./tnef.mjs";
 
 // Partially implements nsIInputStream.
 // https://udn.realityripple.com/docs/Mozilla/Tech/XPCOM/Reference/Interface/nsIInputStream
-class PseudoInputStream {
+export class PseudoInputStream {
   constructor() {
     this.file = null;
     this.buffer = null;
@@ -22,7 +22,7 @@ class PseudoInputStream {
   }
 
   test(bytes) {
-    if (this.available < bytes) {
+    if (this.available() < bytes) {
       throw new Error("Trying to read beyond the end of the arrayBuffer");
     }
   }
@@ -82,8 +82,13 @@ export class TnefExtractor {
   }
 
   onTnefFile(data, filename, content_type, length, date) {
-    // Strip away path.
-    filename = filename.split('\\').pop().split('/').pop();
+    // Strip path components and control characters from untrusted names.
+    filename = String(filename ?? "").replace(/\0/g, "");
+    filename = filename.split(/[\\/]/).pop() || "";
+    filename = filename.replace(/[\u0000-\u001f\u007f]/g, "_");
+    if (!filename || filename === "." || filename === "..") {
+      filename = "attachment";
+    }
 
     if (!content_type) {
       content_type = "application/binary";

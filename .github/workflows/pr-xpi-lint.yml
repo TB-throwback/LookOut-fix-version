@@ -1,0 +1,48 @@
+name: PR tests, build, and Thunderbird lint
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-build-lint:
+    name: Test, build, and lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Check out pull request
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '24'
+          cache: npm
+
+      - name: Install development dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build XPI from src
+        run: npm run build
+
+      - name: Run webext-linter
+        run: |
+          set -o pipefail
+          npm run lint:xpi | tee webext-linter-report.txt
+
+      - name: Upload XPI and lint report
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: pr-xpi-and-lint-report
+          path: |
+            lookout_fix_version-beta-tb.xpi
+            webext-linter-report.txt
+          if-no-files-found: ignore

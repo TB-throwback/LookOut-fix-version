@@ -1,0 +1,106 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  attachmentAttributes,
+  buildTnef,
+  latin1,
+} from "./helpers/tnef-builder.mjs";
+import {
+  extractTnef,
+  loadWrapper,
+  parseTnef,
+} from "./helpers/parser-loader.mjs";
+
+const END_OF_INPUT = /Trying to read beyond the end of the arrayBuffer/;
+
+test("R01 malformed and truncated inputs fail safely", async () => {
+  const { PseudoInputStream } = await loadWrapper();
+  const stream = new PseudoInputStream();
+  await stream.setFile(
+    new File([Uint8Array.from([1, 2, 3])], "three-bytes.bin"),
+  );
+
+  assert.equal(stream.available(), 3);
+  assert.throws(() => stream.readByteArray(4), END_OF_INPUT);
+  assert.doesNotThrow(() => stream.readByteArray(3));
+  assert.equal(stream.available(), 0);
+  assert.throws(() => stream.read8(), END_OF_INPUT);
+
+  await assert.rejects(() => parseTnef(new Uint8Array()), END_OF_INPUT);
+
+  const wrongSignature = new Uint8Array([0, 0, 0, 0]);
+  assert.deepEqual(await parseTnef(wrongSignature), []);
+
+  const signatureOnly = new Uint8Array([0x78, 0x9f, 0x3e, 0x22]);
+  await assert.rejects(() => parseTnef(signatureOnly), END_OF_INPUT);
+
+  const truncatedHeader = new Uint8Array([
+    0x78,
+    0x9f,
+    0x3e,
+    0x22,
+    0x00,
+    0x00,
+    0x02,
+    0x0f,
+    0x80,
+    0x06,
+    0x00,
+  ]);
+  assert.deepEqual(await parseTnef(truncatedHeader), []);
+
+  const validAttachment = buildTnef(
+    attachmentAttributes({
+      filename: "truncated.bin",
+      data: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10],
+    }),
+  );
+  const truncatedPayload = validAttachment.slice(0, -5);
+  assert.deepEqual(await parseTnef(truncatedPayload), []);
+});
+
+test("R03 path fragments, NUL, and control characters become safe basenames", async () => {
+  const rawNames = [
+    "../secret.txt",
+    "..\\win.txt",
+    "/etc/passwd",
+    "C:\\Windows\\system.ini",
+    "mixed/path\\name.txt",
+    "nul\0byte.txt",
+    "bad\x01name.txt",
+    "..",
+    ".",
+  ];
+
+  const input = buildTnef(
+    rawNames.flatMap((name, index) =>
+      attachmentAttributes({
+        filenameBytes: latin1(name),
+        data: [index + 1, index + 1, index + 1],
+      }),
+    ),
+  );
+
+  const extracted = await extractTnef(input);
+  const names = extracted.map((item) => item.name);
+
+  assert.deepEqual(names, [
+    "secret.txt",
+    "win.txt",
+    "passwd",
+    "system.ini",
+    "name.txt",
+    "nulbyte.txt",
+    "bad_name.txt",
+    "attachment",
+    "attachment",
+  ]);
+
+  for (const name of names) {
+    assert.ok(name.length > 0);
+    assert.equal(/[\\/\0]/.test(name), false);
+    assert.equal(/[\u0000-\u001f\u007f]/.test(name), false);
+    assert.notEqual(name, ".");
+    assert.notEqual(name, "..");
+  }
+});

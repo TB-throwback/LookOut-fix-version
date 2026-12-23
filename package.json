@@ -1,0 +1,20 @@
+{
+  "name": "lookout-fix-version",
+  "version": "7.5.0",
+  "private": true,
+  "type": "module",
+  "description": "Build and test tooling for LookOut (Fix Version)",
+  "license": "MPL-2.0",
+  "engines": {
+    "node": ">=24.15.0"
+  },
+  "scripts": {
+    "test": "node --test --test-concurrency=1",
+    "build": "node scripts/build-xpi.mjs",
+    "lint:xpi": "webext-linter lookout_fix_version-beta-tb.xpi --allow-experiments"
+  },
+  "devDependencies": {
+    "@thunderbirdops/webext-linter": "2.8.4",
+    "fflate": "0.8.4"
+  }
+}

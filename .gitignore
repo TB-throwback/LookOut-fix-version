@@ -1,2 +1,7 @@
+/node_modules/
+/lookout_fix_version-beta-tb.xpi
+/webext-linter-report.txt
+/WEBEXT-LINTER-CACHE/
+/xpi-review-*/
 
 release.bat
