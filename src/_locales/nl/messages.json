@@ -23,21 +23,6 @@
     "extensionName": {
         "message": "LookOut (fix version)"
     },
-    "extensions.lookout.attach_raw_mapi": {
-        "message": "false"
-    },
-    "extensions.lookout.body_part_prefix": {
-        "message": "body_part_"
-    },
-    "extensions.lookout.description": {
-        "message": "LookOut zet TNEF-bijlagen (zoals die in winmail.dat) om in leesbare vorm en plaatst deze in het bijlagenvak."
-    },
-    "extensions.lookout.direct_to_calendar": {
-        "message": "false"
-    },
-    "extensions.lookout.disable_filename_character_set": {
-        "message": "false"
-    },
     "lookout.label": {
         "message": "Vertaald menu-item"
     },
@@ -67,5 +52,11 @@
     },
     "junk_tnef_warning": {
         "message": "LookOut heeft winmail.dat niet verwerkt omdat dit bericht zich in de map Ongewenste berichten bevindt."
+    },
+    "junk_warning_check.accesskey": {
+        "message": "W"
+    },
+    "junk_warning_check.label": {
+        "message": "Waarschuwing voor ongewenste berichten tonen"
     }
 }

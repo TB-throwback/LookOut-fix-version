@@ -83,7 +83,7 @@ tests/
   core-extraction.test.mjs      E01-E08  attachments, names, codepages, dates
   body-mapi-rtf.test.mjs        B01-B07  bodies, MAPI properties, RTF
   calendar-contact.test.mjs     C01-C06  ICS / vCard conversion
-  integration-preferences.test.mjs  I01-I02  preference storage helpers
+  integration-preferences.test.mjs  I01      preference storage helpers
   robustness-security.test.mjs  R01-R03, R05  malformed input, paths, bounds
   robustness-fuzz.test.mjs      R04      opt-in seeded fuzz harness
   packaging-contract.test.mjs   P01      built XPI layout / allow-list
@@ -145,15 +145,15 @@ Appointment-to-iCalendar (`.ics`) and contact-to-vCard (`.vcf`) conversion.
 | C05 | A contact emits a vCard with the supported fields. |
 | C06 | Incomplete data is skipped and special characters are escaped everywhere. |
 
-### `integration-preferences.test.mjs` — I01, I02
+### `integration-preferences.test.mjs` — I01
 
-Preference storage helpers in `src/scripts/storage.mjs`, driven by a minimal
-`globalThis.browser` mock. These are the only two integration scenarios covered.
+Preference storage in `src/scripts/storage.mjs`, driven by a minimal
+`globalThis.browser` mock. Preferences live in `browser.storage.local`; the
+LegacyPrefs experiment API and its migration have been removed.
 
 | ID  | What it verifies |
 | --- | --- |
 | I01 | `getPrefs()` applies defaults and stored overrides. |
-| I02 | `migratePrefs()` moves only LookOut legacy prefs and clears those keys. |
 
 ### `robustness-security.test.mjs` — R01-R03, R05
 

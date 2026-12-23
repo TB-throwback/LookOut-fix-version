@@ -8,8 +8,8 @@ the parser but never touches Thunderbird.
 
 `src/manifest.json` declares `strict_max_version`. On a Thunderbird newer than
 that cap the addon is `appDisabled` purely because of the manifest — which hides
-whether the code (especially the `Attachment`/`LegacyPrefs` Experiment APIs,
-the part that actually breaks) still works. So we build and test two variants:
+whether the code (especially the `Attachment` Experiment API, the part that
+actually breaks) still works. So we build and test two variants:
 
 | Variant | Manifest | Proves |
 | --- | --- | --- |

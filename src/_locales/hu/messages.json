@@ -23,21 +23,6 @@
     "extensionName": {
         "message": "MutasdMeg! (LookOut)"
     },
-    "extensions.lookout.attach_raw_mapi": {
-        "message": "false"
-    },
-    "extensions.lookout.body_part_prefix": {
-        "message": "törzs_"
-    },
-    "extensions.lookout.description": {
-        "message": "A MutasdMeg! (LookOut) megnyitja és letölthetővé teszi a levelek TNEF (Transport Neutral Encapsulation Format – szállítási semleges befoglaló formátum) kódolással csatolt mellékleteit"
-    },
-    "extensions.lookout.direct_to_calendar": {
-        "message": "false"
-    },
-    "extensions.lookout.disable_filename_character_set": {
-        "message": "false"
-    },
     "lookout.label": {
         "message": "A helyi menüpont"
     },
@@ -64,5 +49,11 @@
     },
     "junk_tnef_warning": {
         "message": "A LookOut nem dolgozta fel a winmail.dat fájlt, mert ez az üzenet a Levélszemét mappában található."
+    },
+    "junk_warning_check.accesskey": {
+        "message": "L"
+    },
+    "junk_warning_check.label": {
+        "message": "Levélszemét-figyelmeztetés megjelenítése"
     }
 }

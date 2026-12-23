@@ -23,21 +23,6 @@
     "extensionDescription": {
         "message": "LookOut è in grado di leggere e integrare nei messaggi di posta elettronica le parti codificate in TNEF (Transport Neutral Encapsulation Format)."
     },
-    "extensions.lookout.attach_raw_mapi": {
-        "message": "falso"
-    },
-    "extensions.lookout.body_part_prefix": {
-        "message": "body_part_"
-    },
-    "extensions.lookout.description": {
-        "message": "LookOut è in grado di leggere e integrare nei messaggi di posta elettronica le parti codificate in TNEF (Transport Neutral Encapsulation Format)"
-    },
-    "extensions.lookout.direct_to_calendar": {
-        "message": "Falso"
-    },
-    "extensions.lookout.disable_filename_character_set": {
-        "message": "Falso"
-    },
     "lookout.label": {
         "message": "Voce di menu tradotta"
     },
@@ -67,5 +52,11 @@
     },
     "junk_tnef_warning": {
         "message": "LookOut non ha potuto processare winmail.dat perché questo messaggio si trova nella cartella di Spam."
+    },
+    "junk_warning_check.accesskey": {
+        "message": "M"
+    },
+    "junk_warning_check.label": {
+        "message": "Mostra l'avviso di spam"
     }
 }

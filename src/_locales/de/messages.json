@@ -23,21 +23,6 @@
     "extensionName": {
         "message": "Zeig's Mir! (LookOut)"
     },
-    "extensions.lookout.attach_raw_mapi": {
-        "message": "false"
-    },
-    "extensions.lookout.body_part_prefix": {
-        "message": "Hauptteil_"
-    },
-    "extensions.lookout.description": {
-        "message": "LookOut öffnet die TNEF-codierten Mailanhänge und lädt sie herunter"
-    },
-    "extensions.lookout.direct_to_calendar": {
-        "message": "false"
-    },
-    "extensions.lookout.disable_filename_character_set": {
-        "message": "false"
-    },
     "lookout.label": {
         "message": "Übersetzter Menüpunkt"
     },
@@ -64,5 +49,11 @@
     },
     "junk_tnef_warning": {
         "message": "LookOut hat winmail.dat nicht verarbeitet, da sich diese Nachricht im Junk-Ordner befindet."
+    },
+    "junk_warning_check.accesskey": {
+        "message": "J"
+    },
+    "junk_warning_check.label": {
+        "message": "Junk-Warnung anzeigen"
     }
 }

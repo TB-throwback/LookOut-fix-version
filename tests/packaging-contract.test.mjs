@@ -72,10 +72,6 @@ test("P01 packaging contract: layout, declared files, and allow-list", async (t)
     archive["message-content-script.js"],
     "Runtime-registered message-content-script.js must be present",
   );
-  assert.ok(
-    archive["api/LegacyPrefs/README.md"],
-    "Currently shipped api/LegacyPrefs/README.md is part of the allow-list",
-  );
 
   assert.deepEqual(names, listPackagedFiles());
 

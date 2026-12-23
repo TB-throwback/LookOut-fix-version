@@ -23,21 +23,6 @@
     "extensionName": {
         "message": "LookOut (fix version)"
     },
-    "extensions.lookout.attach_raw_mapi": {
-        "message": "false"
-    },
-    "extensions.lookout.body_part_prefix": {
-        "message": "body_part_"
-    },
-    "extensions.lookout.description": {
-        "message": "LookOutはEメールに含まれるTNEFでエンコードされたデータを変換します。"
-    },
-    "extensions.lookout.direct_to_calendar": {
-        "message": "false"
-    },
-    "extensions.lookout.disable_filename_character_set": {
-        "message": "false"
-    },
     "lookout.label": {
         "message": "Your localized menuitem"
     },
@@ -67,6 +52,11 @@
     },
     "junk_tnef_warning": {
         "message": "このメッセージは迷惑メールフォルダーにあるため、LookOut は winmail.dat を処理しませんでした。"
+    },
+    "junk_warning_check.accesskey": {
+        "message": "J"
+    },
+    "junk_warning_check.label": {
+        "message": "迷惑メールの警告を表示する"
     }
-
 }

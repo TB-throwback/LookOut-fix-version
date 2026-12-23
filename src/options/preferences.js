@@ -7,6 +7,7 @@ const USER_OPTIONS = [
   "replace_body",
   "strict_contenttype",
   "debug_enabled",
+  "junk_warning",
 ]
 
 

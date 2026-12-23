@@ -12,6 +12,7 @@ import {
   isJunkMessage,
   isTnefCandidate,
   partitionDecodedFiles,
+  shouldShowJunkWarning,
 } from "../src/scripts/message-logic.mjs";
 
 test("isJunkMessage flags junk messages and Junk folders", () => {
@@ -20,6 +21,12 @@ test("isJunkMessage flags junk messages and Junk folders", () => {
   assert.equal(isJunkMessage({ junk: false, folder: { specialUse: ["inbox"] } }), false);
   assert.equal(isJunkMessage({}), false);
   assert.equal(isJunkMessage(undefined), false);
+});
+
+test("shouldShowJunkWarning defaults to on and honours the pref", () => {
+  assert.equal(shouldShowJunkWarning({}), true);
+  assert.equal(shouldShowJunkWarning({ junk_warning: true }), true);
+  assert.equal(shouldShowJunkWarning({ junk_warning: false }), false);
 });
 
 test("isTnefCandidate honours strict_contenttype", () => {

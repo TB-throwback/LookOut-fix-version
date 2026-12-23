@@ -4,10 +4,8 @@ import {
   isJunkMessage,
   isTnefCandidate,
   partitionDecodedFiles,
+  shouldShowJunkWarning,
 } from "./scripts/message-logic.mjs";
-
-// Migrate legacy prefs to local storage.
-await storage.migratePrefs();
 
 // Load Junk message warning
 await browser.scripting.messageDisplay.registerScripts([
@@ -89,19 +87,22 @@ async function showMessageBody(tab, html) {
 }
 
 async function handleMessage(tab, message) {
+  // Get the current prefs.
+  let prefs = await storage.getPrefs();
+
   if (isJunkMessage(message)) {
     console.log("LookOut: TNEF processing cancelled for junk message");
 
-    await showJunkWarning(tab);
+    // Junk messages are always skipped; the warning can be turned off.
+    if (shouldShowJunkWarning(prefs)) {
+      await showJunkWarning(tab);
+    }
 
     return;
   }
 
   // Read attachments of the message.
   let attachments = await browser.Attachment.listAttachments(tab.id);
-
-  // Get the current prefs.
-  let prefs = await storage.getPrefs();
 
   let removedParts = [];
   let tnefAttachments = [];

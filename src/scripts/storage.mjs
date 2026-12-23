@@ -1,4 +1,3 @@
-const PREF_PREFIX = "extensions.lookout.";
 const PREF_DEFAULTS = {
   "attach_raw_mapi": false,
   "disable_filename_character_set": false,
@@ -7,24 +6,11 @@ const PREF_DEFAULTS = {
   "strict_contenttype": true,
   "debug_enabled": false,
   "body_part_prefix": "body_part_",
-}
-
-export async function migratePrefs() {
-  for (let name of Object.keys(PREF_DEFAULTS)) {
-    let value = await browser.LegacyPrefs.getUserPref(`${PREF_PREFIX}${name}`);
-    if (value !== null) {
-      console.info(`Migrating LookOut preference ${name} to local storage`);
-      await browser.storage.local.set({ [name]: value });
-      await browser.LegacyPrefs.clearUserPref(`${PREF_PREFIX}${name}`);
-    }
-  }
+  "junk_warning": true,
 }
 
 export async function getPrefs() {
-  // One option to access stored values is
-  //    let { option } = await browser.storage.local.get({ option: defaultValue })
-  // We can therefore simply pass in our PREF_DEFAULTS object and get back the
-  // desired prefs object, with the current values for each stored pref, or the
-  // associated default value.
+  // Preferences are stored with the WebExtension storage API. Passing the
+  // defaults object returns the stored value for each key, or its default.
   return browser.storage.local.get(PREF_DEFAULTS)
 }

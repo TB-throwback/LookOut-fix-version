@@ -11,7 +11,7 @@ export const DEFAULT_OUTPUT = join(
   "lookout_fix_version-beta-tb.xpi",
 );
 
-// Mirrors the explicit list in src/build.sh, including api/LegacyPrefs/README.md.
+// Mirrors the explicit list in src/build.sh.
 export const PACKAGING_ENTRIES = [
   "_locales",
   "api",
