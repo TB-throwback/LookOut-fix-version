@@ -26,6 +26,38 @@ test("E01 minimal attachment carries data, filename, and MIME type", async () =>
   assert.equal(Buffer.from(records[0].bytes).toString(), "hello attachment");
 });
 
+test("E02 multiple attachments preserve source order and independent metadata", async () => {
+  const input = buildTnef([
+    ...attachmentAttributes({
+      filename: "first.txt",
+      data: "first data",
+      mimeType: "text/plain",
+    }),
+    ...attachmentAttributes({
+      filename: "second.bin",
+      data: [0, 1, 2, 3, 255],
+      mimeType: "application/octet-stream",
+    }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.deepEqual(
+    records.map((record) => record.filename),
+    ["first.txt", "second.bin"],
+  );
+  assert.deepEqual(
+    records.map((record) => record.contentType),
+    ["text/plain", "application/octet-stream"],
+  );
+  assert.deepEqual(
+    records.map((record) => record.length),
+    [10, 5],
+  );
+  assert.equal(Buffer.from(records[0].bytes).toString(), "first data");
+  assert.deepEqual([...records[1].bytes], [0, 1, 2, 3, 255]);
+});
+
 test("E03 duplicate filenames receive deterministic unique names", async () => {
   const input = buildTnef([
     ...attachmentAttributes({ filename: "report.txt", data: "first" }),
@@ -77,4 +109,22 @@ test("E05 codepage-decoded attachment filename is returned as Unicode", async ()
   assert.equal(records.length, 1);
   assert.equal(records[0].filename, "café.txt");
   assert.equal(Buffer.from(records[0].bytes).toString(), "contents");
+});
+
+test("E06 disable_filename_character_set bypasses codepage conversion", async () => {
+  const input = buildTnef([
+    codepageAttribute(1252),
+    ...attachmentAttributes({
+      filenameBytes: latin1("\x80.txt"),
+      data: "contents",
+    }),
+  ]);
+
+  const converted = await parseTnef(input);
+  assert.equal(converted[0].filename, "€.txt");
+
+  const bypassed = await parseTnef(input, {
+    disable_filename_character_set: true,
+  });
+  assert.equal(bypassed[0].filename, "\u0080.txt");
 });
