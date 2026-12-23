@@ -29,6 +29,7 @@ export const MAPI_PROP = {
   MESSAGE_CLASS: 0x001a,
   SUBJECT: 0x0037,
   CONVERSATION_TOPIC: 0x0070,
+  RTF_COMPRESSED: 0x1009,
   BODY_HTML: 0x1013,
   ATTACH_LONG_FILENAME: 0x3707,
   ATTACH_MIME_TAG: 0x370e,
@@ -195,6 +196,133 @@ export function messageClassAttribute(text) {
     TNEF_ATTR.MESSAGE_CLASS,
     TNEF_TYPE.STRING,
     latin1(text),
+  );
+}
+
+const RTF_PREBUF =
+  "{\\rtf1\\ansi\\mac\\deff0\\deftab720{\\fonttbl;}{\\f0\\fnil \\froman \\fswiss \\fmodern \\fscript \\fdecor MS Sans SerifSymbolArialTimes New RomanCourier{\\colortbl\\red0\\green0\\blue0\r\n\\par \\pard\\plain\\f0\\fs20\\b\\i\\u\\tab\\tx";
+
+function rtfCrc(bytes) {
+  let crc = 0;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit++) {
+      crc = (crc >>> 1) ^ (0xedb88320 & -(crc & 1));
+    }
+  }
+  return crc >>> 0;
+}
+
+function rtfHeader(compressedSize, rawSize, magic, checksum, contents) {
+  return [
+    ...uint32(compressedSize + 12),
+    ...uint32(rawSize),
+    ...uint32(magic),
+    ...uint32(checksum),
+    ...contents,
+  ];
+}
+
+export function rtfUncompressedData(input) {
+  const raw = toBytes(input);
+  return rtfHeader(raw.length, raw.length, 0x414c454d, 0, raw);
+}
+
+function compressRtf(raw) {
+  const prebuf = latin1(RTF_PREBUF);
+  const dictionary = new Uint8Array(4096);
+  dictionary.set(prebuf, 0);
+  let writePos = prebuf.length;
+  let historyLength = prebuf.length;
+  let inputPos = 0;
+  const tokens = [];
+
+  while (inputPos < raw.length) {
+    const maxLength = Math.min(17, raw.length - inputPos);
+    let bestOffset = 0;
+    let bestLength = 0;
+
+    if (maxLength >= 2) {
+      for (let offset = 0; offset < 4096; offset++) {
+        const distance = (writePos - offset + 4096) & 0xfff;
+        if (distance === 0 || distance > Math.min(historyLength, 4096)) {
+          continue;
+        }
+        const limit = Math.min(maxLength, distance);
+        if (limit <= bestLength) {
+          continue;
+        }
+        if (
+          dictionary[offset] !== raw[inputPos] ||
+          dictionary[(offset + 1) & 0xfff] !== raw[inputPos + 1]
+        ) {
+          continue;
+        }
+        let length = 2;
+        while (
+          length < limit &&
+          dictionary[(offset + length) & 0xfff] === raw[inputPos + length]
+        ) {
+          length++;
+        }
+        if (length > bestLength) {
+          bestOffset = offset;
+          bestLength = length;
+          if (bestLength === maxLength) {
+            break;
+          }
+        }
+      }
+    }
+
+    if (bestLength >= 2) {
+      tokens.push({ type: "reference", offset: bestOffset, length: bestLength });
+      for (let i = 0; i < bestLength; i++) {
+        dictionary[writePos] = raw[inputPos + i];
+        writePos = (writePos + 1) & 0xfff;
+        historyLength++;
+      }
+      inputPos += bestLength;
+    } else {
+      tokens.push({ type: "literal", value: raw[inputPos] });
+      dictionary[writePos] = raw[inputPos];
+      writePos = (writePos + 1) & 0xfff;
+      historyLength++;
+      inputPos++;
+    }
+  }
+
+  tokens.push({ type: "reference", offset: writePos, length: 0 });
+  const contents = [];
+  for (let start = 0; start < tokens.length; start += 8) {
+    let control = 0;
+    const encoded = [];
+    const run = tokens.slice(start, start + 8);
+    for (let i = 0; i < run.length; i++) {
+      const token = run[i];
+      if (token.type === "literal") {
+        encoded.push(token.value);
+      } else {
+        control |= 1 << i;
+        const lengthBits = (token.length - 2) & 0x0f;
+        encoded.push(token.offset >> 4, ((token.offset & 0x0f) << 4) | lengthBits);
+      }
+    }
+    contents.push(control, ...encoded);
+  }
+
+  return contents;
+}
+
+export function rtfCompressedData(input) {
+  const raw = toBytes(input);
+  const contents = compressRtf(raw);
+  return rtfHeader(
+    contents.length,
+    raw.length,
+    0x75465a4c,
+    rtfCrc(contents),
+    contents,
   );
 }
 

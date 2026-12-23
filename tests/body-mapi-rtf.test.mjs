@@ -13,6 +13,8 @@ import {
   mapiScalarProperty,
   mapiStringProperty,
   messageClassAttribute,
+  rtfCompressedData,
+  rtfUncompressedData,
   textBodyAttribute,
   TNEF_ATTR,
   TNEF_TYPE,
@@ -304,4 +306,38 @@ test("B06 property names, fallback IDs, and GUID-prefixed properties parse", asy
     ),
     "7abc: type=INT; value='9'\n",
   );
+});
+
+test("B07 RTF decoding matches the source and rejects size mismatches", async () => {
+  const parser = await loadParser();
+  const decodeRtf = (bytes) => {
+    const binary = bytesToBinary(bytes);
+    return parser.rtf_data_parse(binary, binary.length);
+  };
+
+  const source = "{\\rtf1\\ansi Hello MELA body}";
+  assert.equal(decodeRtf(rtfUncompressedData(source)), source);
+  assert.equal(decodeRtf(rtfCompressedData(source)), source);
+
+  const longSource = `{\\rtf1\\ansi ${"The quick brown fox jumps over the lazy dog. ".repeat(160)}END}`;
+  assert.ok(longSource.length > 4096);
+  const compressed = rtfCompressedData(longSource);
+  assert.ok(compressed.length < longSource.length);
+  assert.equal(decodeRtf(compressed), longSource);
+
+  const valid = bytesToBinary(rtfUncompressedData(source));
+  assert.equal(parser.rtf_data_parse(valid, valid.length - 1), null);
+  assert.equal(parser.rtf_data_parse(valid.slice(0, -1), valid.length - 1), null);
+
+  const records = await parseTnef(
+    buildTnef([
+      mapiPropsAttribute([
+        mapiBinaryProperty(MAPI_PROP.RTF_COMPRESSED, compressed),
+      ]),
+    ]),
+  );
+  assert.equal(records.length, 1);
+  assert.equal(records[0].filename, "body_part_0.rtf");
+  assert.equal(records[0].contentType, "application/rtf");
+  assert.equal(Buffer.from(records[0].bytes).toString(), longSource);
 });

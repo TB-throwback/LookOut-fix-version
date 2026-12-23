@@ -124,7 +124,7 @@ function tnef_attr_name_to_string(attr_name) {
 
 function assert(condition) {
   if (!condition)
-    tnef_log_msg("Assertion failed in " + assert.caller.name + "( )", 5);
+    tnef_log_msg("Assertion failed", 5);
 }
 
 function tnef_log_msg(msg, level) {
@@ -808,66 +808,78 @@ function is_rtf_data(data) {
   return 0;
 }
 
+function rtf_output_to_string(output) {
+  var result = "";
+  for (var start = 0; start < output.length; start += 8192)
+    result += String.fromCharCode.apply(null, output.slice(start, start + 8192));
+  return result;
+}
+
 function decompress_rtf_data(src, len) {
-  const rtf_prebuf_len = rtf_prebuf.length;
-  var numin = 0;
-  var numout = 0;
-  var flag_count = 0;
-  var flags = 0;
-  var dest = new String(""); // size is rtf_prebuf_len + len;
+  const dictionary = new Uint8Array(4096);
+  const output = [];
+  var srcPos = 0;
+  var writePos = 0;
 
-  dest += rtf_prebuf;
+  for (var i = 0; i < rtf_prebuf.length; i++)
+    dictionary[writePos++] = rtf_prebuf.charCodeAt(i);
 
-  numout = rtf_prebuf_len;
-  while (numout < len + rtf_prebuf_len) {
-    // each flag byte flags 8 literals/references, 1 per bit
-    flags = ((flag_count++ % 8) == 0) ? src.charCodeAt(numin++) : (flags >> 1);
-    if ((flags & 1) == 1) {	// 1 == reference
-      var offset = src.charCodeAt(numin);
-      var length = src.charCodeAt(numin + 1);
-      numin += 2;
-
-      // offset relative to block start
-      offset = (offset << 4) | (length >> 4);
-
-      // number of bytes to copy
-      length = (length & 0xF) + 2;
-
-      /* decompression buffer is supposed to wrap around back to
-       * the beginning when the end is reached.  we save the
-       * need for this by pointing straight into the data
-       * buffer, and simulating this behaviour by modifying the
-       * pointers appropriately */
-      offset = (numout & 0xfffff000) + offset;
-      if (offset >= numout)
-        offset -= 4096; // from previous block
-
-      var end = offset + length;
-      while (offset < end) {
-        dest += dest.charAt(offset);
-        offset++;
-      }
-    } else {		// 0 == literal
-      if (numin < src.length)
-        dest += src.charAt(numin++);
-      else
-        dest += " ";
+  while (output.length < len) {
+    if (srcPos >= src.length) {
+      tnef_log_msg("RTF buffer overrun, input file may be corrupted", 5);
+      break;
     }
-    numout = dest.length;
+
+    var flags = src.charCodeAt(srcPos++);
+    for (var bit = 0; bit < 8 && output.length < len; bit++) {
+      if ((flags & (1 << bit)) != 0) { // reference
+        if (srcPos + 1 >= src.length) {
+          tnef_log_msg("RTF buffer overrun, input file may be corrupted", 5);
+          return null;
+        }
+
+        var offset = (src.charCodeAt(srcPos++) << 4) | (src.charCodeAt(srcPos) >> 4);
+        var length = (src.charCodeAt(srcPos++) & 0x0f) + 2;
+
+        if (offset == writePos)
+          return rtf_output_to_string(output);
+
+        for (var j = 0; j < length && output.length < len; j++) {
+          var c = dictionary[offset];
+          output.push(c);
+          dictionary[writePos] = c;
+          offset = (offset + 1) & 0xfff;
+          writePos = (writePos + 1) & 0xfff;
+        }
+      } else { // literal
+        if (srcPos >= src.length) {
+          tnef_log_msg("RTF buffer overrun, input file may be corrupted", 5);
+          return null;
+        }
+
+        var c = src.charCodeAt(srcPos++);
+        output.push(c);
+        dictionary[writePos] = c;
+        writePos = (writePos + 1) & 0xfff;
+      }
+    }
   }
 
-  return (dest.slice(rtf_prebuf_len));
+  return rtf_output_to_string(output);
 }
 
 
-function rtf_data_parse(data, len) {
+export function rtf_data_parse(data, len) {
   var out_data = null;
-  var out_len = 0;
   var compr_size = 0;
   var uncompr_size = 0;
   var magic;
-  var checksum;
   var idx = 0;
+
+  if (len < 16 || data.length < len) {
+    tnef_log_msg("RTF data is too short", 5);
+    return null;
+  }
 
   compr_size = GETINT32(data, idx);
   idx += 4;
@@ -875,21 +887,23 @@ function rtf_data_parse(data, len) {
   idx += 4;
   magic = GETINT32(data, idx);
   idx += 4;
-  checksum = GETINT32(data, idx);
+  GETINT32(data, idx); // checksum
   idx += 4;
 
-  // sanity check
-  assert(compr_size + 4 == len);
   if (compr_size + 4 != len) {
     tnef_log_msg("size does not match: got " + (compr_size + 4) + ", expected: " + len, 5);
     return null;
   }
-  out_len = uncompr_size;
 
-  if (magic == rtf_uncompressed_magic) // uncompressed rtf stream
-    out_data = data.slice(4, 4 + uncompr_size - 1);
-  else if (magic == rtf_compressed_magic) // compressed rtf stream
-    out_data = decompress_rtf_data(data.slice(idx, idx + compr_size - 1), uncompr_size);
+  if (magic == rtf_uncompressed_magic) { // uncompressed rtf stream
+    if (uncompr_size != len - idx)
+      return null;
+    out_data = data.slice(idx, idx + uncompr_size);
+  } else if (magic == rtf_compressed_magic) { // compressed rtf stream
+    out_data = decompress_rtf_data(data.slice(idx, len), uncompr_size);
+    if (out_data != null && out_data.length != uncompr_size)
+      return null;
+  }
 
   return (out_data);
 }
