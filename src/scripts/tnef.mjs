@@ -361,7 +361,112 @@ function tnef_file_munge_fname(fname, files, code_page) {
   return (file.split("\0").join(''));
 }
 
+// MIME types for the attachments most common in emails, used when the TNEF part
+// carries no (or only a generic) MIME tag. Kept intentionally small.
+var MIME_BY_EXTENSION = {
+  pdf: "application/pdf",
+  txt: "text/plain",
+  text: "text/plain",
+  html: "text/html",
+  htm: "text/html",
+  csv: "text/csv",
+  rtf: "application/rtf",
+  ics: "text/calendar",
+  vcf: "text/vcard",
+  zip: "application/zip",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  gif: "image/gif",
+  bmp: "image/bmp",
+  tif: "image/tiff",
+  tiff: "image/tiff",
+  doc: "application/msword",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xls: "application/vnd.ms-excel",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  ppt: "application/vnd.ms-powerpoint",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  eml: "message/rfc822",
+  msg: "application/vnd.ms-outlook",
+};
+
+// IID_IMessage; the data of an embedded message (PidTagAttachDataObject) starts
+// with it, followed by a nested TNEF stream ([MS-OXTNEF] 2.1.3.4).
+var IID_IMESSAGE = [0x07, 0x03, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
+  0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46];
+
+function tnef_file_extension(name) {
+  if (!name)
+    return "";
+  var dot = name.lastIndexOf(".");
+  if (dot < 0 || dot === name.length - 1)
+    return "";
+  return name.slice(dot + 1).toLowerCase();
+}
+
+// Keep a real MIME type; otherwise derive one from the file extension. A
+// generic type is also replaced when the extension is known.
+function tnef_resolve_content_type(mime_type, name) {
+  var type = ("" + (mime_type || "")).toLowerCase().split(";")[0].trim();
+  if (type && type != "application/octet-stream" && type != "application/binary")
+    return (mime_type);
+
+  var known = MIME_BY_EXTENSION[tnef_file_extension(name)];
+  return (known ? known : mime_type);
+}
+
+// An embedded message is flagged by PidTagAttachMethod = 5 (ATTACH_EMBEDDED_MSG)
+// or by an IID_IMessage prefix on its PidTagAttachDataObject value.
+function tnef_file_is_embedded_message(file) {
+  if (file.attach_method == 5)
+    return (true);
+  if (!file.data || file.data.length < IID_IMESSAGE.length)
+    return (false);
+  for (var i = 0; i < IID_IMESSAGE.length; i++) {
+    if (file.data.charCodeAt(i) != IID_IMESSAGE[i])
+      return (false);
+  }
+  return (true);
+}
+
+function tnef_file_unique_name(name, files) {
+  if (!files || !tnef_file_name_used(name, files))
+    return (name);
+
+  var dot = name.lastIndexOf(".");
+  var base = dot > 0 ? name.slice(0, dot) : name;
+  var ext = dot > 0 ? name.slice(dot) : "";
+  var count = 0;
+  var candidate = name;
+  while (tnef_file_name_used(candidate, files)) {
+    candidate = base + count + ext;
+    count++;
+  }
+  return (candidate);
+}
+
+// Give a completed attachment its final name and MIME type:
+//   - an embedded message becomes message/rfc822 named "*.eml" (#96);
+//   - otherwise a missing/generic type is derived from the extension (#111).
+function tnef_file_finalize(file) {
+  var files = file.pkg ? file.pkg.files : null;
+
+  if (tnef_file_is_embedded_message(file)) {
+    file.mime_type = "message/rfc822";
+    var base = file.name ? ("" + file.name) : tnef_file_munge_fname("", files, 0);
+    if (!/\.eml$/i.test(base))
+      base += ".eml";
+    file.name = tnef_file_unique_name(base, files);
+    return;
+  }
+
+  file.mime_type = tnef_resolve_content_type(file.mime_type, file.name);
+}
+
 function tnef_file_notify(file, listener, is_final) {
+  tnef_file_finalize(file);
+
   tnef_log_msg("TNEF: Entering tnef_file_notify()", 6); //MKA
   tnef_log_msg("TNEF: Notifying onTnefFile listener of"
     + "\n            is_final: " + is_final
@@ -397,6 +502,10 @@ function tnef_file_add_mapi_attrs(file, files, pkg, attrs) {
         case MAPI_ATTACH_DATA_OBJ:
           file.len = attrs[i].values[0].length;
           file.data = attrs[i].values[0];
+          break;
+
+        case MAPI_ATTACH_METHOD:
+          file.attach_method = attrs[i].values[0];
           break;
 
         case MAPI_ATTACH_MIME_TAG:

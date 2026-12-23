@@ -1,10 +1,11 @@
 /**
- * Core extraction tests (scenarios E01-E08).
+ * Core extraction tests (scenarios E01-E14).
  *
  * Covers how the parser turns TNEF attachment attributes into output records:
  * data / filename / MIME type, multiple attachments, duplicate-name handling,
  * missing-name fallback, codepage decoding, Unicode long filenames through the
- * wrapper, and attachment dates.
+ * wrapper, attachment dates, MIME-type inference from the extension (#111), and
+ * embedded-message naming/typing (#96).
  *
  * Workflow used throughout:
  *   1. Build a synthetic TNEF byte stream with helpers from
@@ -29,6 +30,8 @@ import {
   attachmentDateAttribute,
   buildTnef,
   codepageAttribute,
+  embeddedMessageAttributes,
+  IID_IMESSAGE,
   latin1,
   MAPI_PROP,
   mapiPropsAttribute,
@@ -257,4 +260,99 @@ test("E08 attachment callback exposes declared date and metadata", async () => {
   assert.ok(records[0].date instanceof Date);
   assert.equal(records[0].date.getTime(), expectedDate.getTime());
   assert.equal(Buffer.from(records[0].bytes).toString(), "dated contents");
+});
+
+test("E09 attachment without a MIME tag derives its type from the extension (#111)", async () => {
+  // Issue #111: a TNEF part that carries no AttachMimeTag (a common Outlook
+  // omission) reached Thunderbird with a null content type, so opening it
+  // failed. The filename (spaces and all) must survive and the type must be
+  // inferred from the extension.
+  const input = buildTnef([
+    ...attachmentAttributes({
+      filename: "my invoice.pdf",
+      data: "%PDF-1.7",
+    }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].filename, "my invoice.pdf");
+  assert.equal(records[0].contentType, "application/pdf");
+  assert.equal(Buffer.from(records[0].bytes).toString(), "%PDF-1.7");
+});
+
+test("E10 a generic MIME type is replaced using the extension (#111)", async () => {
+  const input = buildTnef([
+    ...attachmentAttributes({
+      filename: "logo.png",
+      data: [0x89, 0x50, 0x4e, 0x47],
+      mimeType: "application/octet-stream",
+    }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.equal(records[0].filename, "logo.png");
+  assert.equal(records[0].contentType, "image/png");
+});
+
+test("E11 a declared non-generic MIME type is preserved (#111)", async () => {
+  const input = buildTnef([
+    ...attachmentAttributes({
+      filename: "data.bin",
+      data: [1, 2, 3],
+      mimeType: "application/x-custom",
+    }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.equal(records[0].contentType, "application/x-custom");
+});
+
+test("E12 an unknown extension with no MIME tag stays untyped (#111)", async () => {
+  const input = buildTnef([
+    ...attachmentAttributes({ filename: "mystery.quux", data: [1, 2, 3] }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.equal(records[0].filename, "mystery.quux");
+  assert.equal(records[0].contentType, null);
+});
+
+test("E13 embedded message (ATTACH_METHOD 5) is named .eml and typed message/rfc822 (#96)", async () => {
+  // PidTagAttachMethod = 5 (ATTACH_EMBEDDED_MSG) marks a forwarded message.
+  const input = buildTnef([
+    ...embeddedMessageAttributes({
+      filename: "forwarded",
+      data: latin1("nested message body"),
+      attachMethod: 5,
+    }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].filename, "forwarded.eml");
+  assert.equal(records[0].contentType, "message/rfc822");
+});
+
+test("E14 embedded message detected by its IID_IMessage payload is named .eml (#96)", async () => {
+  // Even without AttachMethod, a PidTagAttachDataObject value that begins with
+  // IID_IMessage is an embedded message; a nameless one falls back to the
+  // parser's usual tnef-part-N name.
+  const input = buildTnef([
+    ...embeddedMessageAttributes({
+      data: [...IID_IMESSAGE, ...latin1("nested")],
+      attachMethod: null,
+    }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].filename, "tnef-part-0.eml");
+  assert.equal(records[0].contentType, "message/rfc822");
 });

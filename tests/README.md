@@ -80,7 +80,7 @@ set preferences per call via the second argument to `parseTnef()` /
 ```text
 tests/
   README.md                     this file
-  core-extraction.test.mjs      E01-E08  attachments, names, codepages, dates
+  core-extraction.test.mjs      E01-E14  attachments, names, MIME, codepages, dates
   body-mapi-rtf.test.mjs        B01-B07  bodies, MAPI properties, RTF
   calendar-contact.test.mjs     C01-C06  ICS / vCard conversion
   integration-preferences.test.mjs  I01      preference storage helpers
@@ -99,9 +99,10 @@ tests/
 
 The scenario IDs match the catalog in the design notes under
 `agents/lookout/testing/`. The suite covers **29 of the 33** catalog scenarios;
-I03-I06 are deferred (see below).
+I03-I06 are deferred (see below). A few IDs beyond the catalog are regression
+additions for reported issues (for example E09-E14 cover #111 and #96).
 
-### `core-extraction.test.mjs` — E01-E08
+### `core-extraction.test.mjs` — E01-E14
 
 How TNEF attachment attributes become output records.
 
@@ -115,6 +116,12 @@ How TNEF attachment attributes become output records.
 | E06 | `disable_filename_character_set` bypasses codepage conversion. |
 | E07 | The wrapper keeps long Unicode basenames and strips directory parts. |
 | E08 | The attachment callback exposes the declared date and metadata. |
+| E09 | A missing MIME tag is inferred from the extension, spaces intact (#111). |
+| E10 | A generic MIME type is replaced using the extension (#111). |
+| E11 | A declared non-generic MIME type is preserved (#111). |
+| E12 | An unknown extension with no MIME tag stays untyped (#111). |
+| E13 | An embedded message (`ATTACH_METHOD` 5) becomes `*.eml` / `message/rfc822` (#96). |
+| E14 | An embedded message detected by its `IID_IMessage` payload is named `.eml` (#96). |
 
 ### `body-mapi-rtf.test.mjs` — B01-B07
 
@@ -208,6 +215,9 @@ byte layouts. Key entry points:
 - `tnefAttribute(level, name, type, data)` — one attribute with checksum.
 - `attachmentAttributes({ filename, longFilename, data, mimeType })` — the
   three-attribute block that makes up a normal attachment.
+- `embeddedMessageAttributes({ filename, data, attachMethod })` — an attachment
+  carrying an embedded message (`ATTACH_METHOD` 5 and/or an `IID_IMessage`-prefixed
+  `ATTACH_DATA_OBJ` value) for the naming/typing rules (#96).
 - `textBodyAttribute`, `messageClassAttribute`, `codepageAttribute`,
   `attachmentDateAttribute` — common message/attachment attributes.
 - `buildMapi(properties)` + `mapiPropsAttribute(properties)` — a MAPI properties
