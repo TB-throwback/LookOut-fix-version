@@ -75,7 +75,9 @@ npm run tb:functional -- --channel stable --relax-max-version --timeout 180
   a chrome-scope script copies each `.eml` into a `LookOutTest` local folder via
   `nsIMsgFolder.copyFileMessage`.
 - **Assertion** opens each message and reads the live attachment list
-  (`currentAttachments`), which is where LookOut adds its decoded files.
+  (`currentAttachments`), which is where LookOut adds its decoded files. Scenarios
+  may also declare `expectTypes` to assert an attachment's live MIME type (used
+  by `inferred-mime-attachment` for #111 and `embedded-message` for #96).
 
 The chrome-scope scripts are version-sensitive; they are exercised in CI
 (`functional` job) and expected to be iterated there. Additional scenarios

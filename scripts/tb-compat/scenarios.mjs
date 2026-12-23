@@ -14,12 +14,19 @@
  *     from `parserFiles`; e.g. `replace_body` (default on) consumes
  *     `body_part_0.html` and does not attach it.
  *
+ * An optional `expectTypes` maps an expected attachment name to its MIME type.
+ * It is asserted against the parser (`parserFiles` records) by the unit test and
+ * against Thunderbird's live `currentAttachments` by the functional runner, so
+ * issue #111 (inferred type) and #96 (embedded message) are covered end-to-end.
+ *
  * Keeping expectations here — rather than adopting the upstream C tool's output
  * — is deliberate: these are our contracts.
  */
 
 import {
   attachmentAttributes,
+  embeddedMessageAttributes,
+  IID_IMESSAGE,
   MAPI_PROP,
   mapiPropsAttribute,
   mapiStringProperty,
@@ -106,6 +113,38 @@ export function scenarios() {
       // LookOut skips junk messages entirely, so the original winmail.dat
       // attachment is left in place and nothing is decoded.
       expectFiles: ["winmail.dat"],
+    },
+    {
+      name: "inferred-mime-attachment",
+      subject: "TNEF attachment with no MIME tag",
+      description:
+        "An attachment with no AttachMimeTag gets its type from the extension (#111).",
+      message: buildTnefMessage({
+        subject: "TNEF attachment with no MIME tag",
+        tnefAttributes: attachmentAttributes({
+          filename: "invoice.pdf",
+          data: "%PDF-1.7",
+        }),
+      }),
+      parserFiles: ["invoice.pdf"],
+      expectFiles: ["invoice.pdf"],
+      expectTypes: { "invoice.pdf": "application/pdf" },
+    },
+    {
+      name: "embedded-message",
+      subject: "TNEF with an embedded message",
+      description:
+        "An embedded message is named .eml and typed message/rfc822 (#96).",
+      message: buildTnefMessage({
+        subject: "TNEF with an embedded message",
+        tnefAttributes: embeddedMessageAttributes({
+          data: [...IID_IMESSAGE, 1, 2, 3],
+          attachMethod: 5,
+        }),
+      }),
+      parserFiles: ["tnef-part-0.eml"],
+      expectFiles: ["tnef-part-0.eml"],
+      expectTypes: { "tnef-part-0.eml": "message/rfc822" },
     },
   ];
 }
