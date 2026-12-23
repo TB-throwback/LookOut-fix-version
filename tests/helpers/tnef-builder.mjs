@@ -46,7 +46,7 @@
  */
 
 export const LVL_MESSAGE = 0x1;
-const LVL_ATTACHMENT = 0x2;
+export const LVL_ATTACHMENT = 0x2;
 
 export const TNEF_TYPE = {
   TRIPLES: 0x0000,
@@ -99,7 +99,15 @@ export const MAPI_PROP = {
   APPOINTMENT_OPTIONAL_ATTENDEES: 0x823c,
   ATTACH_LONG_FILENAME: 0x3707,
   ATTACH_MIME_TAG: 0x370e,
+  ATTACH_DATA_OBJ: 0x3701,
+  ATTACH_METHOD: 0x3705,
 };
+
+// IID_IMessage; an embedded message's PidTagAttachDataObject value starts with it.
+export const IID_IMESSAGE = [
+  0x07, 0x03, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00,
+  0xc0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46,
+];
 
 export const MAPI_TYPE = {
   NULL: 0x0001,
@@ -111,6 +119,7 @@ export const MAPI_TYPE = {
   APPTIME: 0x0007,
   ERROR: 0x000a,
   BOOLEAN: 0x000b,
+  OBJECT: 0x000d,
   INT64: 0x0014,
   STRING: 0x001e,
   UNICODE_STRING: 0x001f,
@@ -488,10 +497,10 @@ export function mapiNamedBinaryProperty(name, value, options = {}) {
   return bytes;
 }
 
-export function mapiBinaryProperty(name, value) {
+export function mapiBinaryProperty(name, value, type = MAPI_TYPE.BINARY) {
   const raw = toBytes(value);
   return [
-    ...propertyHeader(name, MAPI_TYPE.BINARY),
+    ...propertyHeader(name, type),
     ...uint32(1),
     ...uint32(raw.length),
     ...padTo4(raw),
@@ -701,4 +710,57 @@ export function richAttachmentAttributes({ filename, data = [] }) {
       ]),
     ),
   ];
+}
+
+// Builds an attachment that carries an embedded message. The embedded message
+// is a PidTagAttachDataObject (0x3701) whose value is an IID_IMessage GUID
+// followed by a nested TNEF stream, and/or a PidTagAttachMethod (0x3705) of 5
+// (ATTACH_EMBEDDED_MSG) ([MS-OXTNEF] 2.2.3.8, 2.1.3.4). There is no
+// attAttachData attribute: the payload lives in the attAttachment property
+// block. Used to exercise LookOut's embedded-message naming/typing (#96).
+export function embeddedMessageAttributes({
+  filename,
+  data = [],
+  attachMethod = 5,
+} = {}) {
+  const attributes = [
+    tnefAttribute(
+      LVL_ATTACHMENT,
+      TNEF_ATTR.ATTACH_REND_DATA,
+      TNEF_TYPE.BYTE,
+      [0],
+    ),
+  ];
+
+  if (filename) {
+    attributes.push(
+      tnefAttribute(
+        LVL_ATTACHMENT,
+        TNEF_ATTR.ATTACH_TITLE,
+        TNEF_TYPE.STRING,
+        latin1(filename),
+      ),
+    );
+  }
+
+  const mapiProperties = [];
+  if (attachMethod !== null && attachMethod !== undefined) {
+    mapiProperties.push(
+      mapiScalarProperty(MAPI_PROP.ATTACH_METHOD, MAPI_TYPE.SHORT, attachMethod),
+    );
+  }
+  mapiProperties.push(
+    mapiBinaryProperty(MAPI_PROP.ATTACH_DATA_OBJ, data, MAPI_TYPE.OBJECT),
+  );
+
+  attributes.push(
+    tnefAttribute(
+      LVL_ATTACHMENT,
+      TNEF_ATTR.ATTACHMENT,
+      TNEF_TYPE.BYTE,
+      buildMapi(mapiProperties),
+    ),
+  );
+
+  return attributes;
 }
