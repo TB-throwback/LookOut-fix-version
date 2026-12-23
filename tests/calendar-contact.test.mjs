@@ -1,3 +1,25 @@
+/**
+ * Calendar and contact tests (scenarios C01-C06).
+ *
+ * Covers appointment -> iCalendar (.ics) and contact -> vCard (.vcf) output:
+ * summary / times, organizer and attendees, recurrence rules and all-day dates,
+ * timezone-independent UTC rendering, supported vCard fields, and escaping /
+ * incomplete-data handling.
+ *
+ * Notes:
+ *   - Date assertions use absolute epoch values and UTC getters, so they do not
+ *     depend on the host timezone. C04 additionally spawns child processes with
+ *     TZ set to prove the output is host-timezone independent.
+ *   - Appointment-only properties live in the PSETID_APPOINTMENT namespace, so
+ *     the builder emits them with mapiNamed*Property({ guid: PSETID_APPOINTMENT }).
+ *   - These tests depend on production fixes that completed the conversion
+ *     (recurrence day bits, all-day VALUE=DATE, vCard field escaping, mobile
+ *     phone property id).
+ *
+ * Run just this file:
+ *   node --test --test-concurrency=1 tests/calendar-contact.test.mjs
+ */
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
@@ -113,6 +135,8 @@ test("C04 appointment instant renders as UTC regardless of host timezone", () =>
     process.stdout.write(Buffer.from(records[0].bytes));
   `;
 
+  // A fresh child process is the only reliable way to change the host timezone
+  // within one test run; the ICS output must still be UTC ("Z") in every case.
   for (const timeZone of ["UTC", "Asia/Tokyo", "America/Los_Angeles"]) {
     const result = spawnSync(
       process.execPath,
@@ -132,6 +156,7 @@ test("C03 recurrence day rules and all-day dates encode correctly", async () => 
   const recurrence = appointmentRecurrence({
     frequency: 0x200b,
     patternType: 0x0001,
+    // 0x32 = 0b0110010 -> Monday (0x02), Thursday (0x10), Friday (0x20).
     dayBits: 0x32,
     period: 2,
     endType: 0x2022,
@@ -245,6 +270,8 @@ test("C06 incomplete data is skipped and special characters are escaped everywhe
   assert.equal((await parseTnef(incompleteContact)).length, 0);
 
   const special = 'one,two;three "quote" "again" back\\slash\\here\nline2;done';
+  // Backslash, newline, comma, semicolon, and quote must each be escaped in
+  // every emitted field, not just the first occurrence of the character.
   const escaped =
     'one\\,two\\;three \\"quote\\" \\"again\\" back\\\\slash\\\\here\\nline2\\;done';
 

@@ -1,3 +1,27 @@
+/**
+ * Core extraction tests (scenarios E01-E08).
+ *
+ * Covers how the parser turns TNEF attachment attributes into output records:
+ * data / filename / MIME type, multiple attachments, duplicate-name handling,
+ * missing-name fallback, codepage decoding, Unicode long filenames through the
+ * wrapper, and attachment dates.
+ *
+ * Workflow used throughout:
+ *   1. Build a synthetic TNEF byte stream with helpers from
+ *      ./helpers/tnef-builder.mjs.
+ *   2. Parse it with parseTnef() or extractTnef() from
+ *      ./helpers/parser-loader.mjs.
+ *   3. Assert on the decoded records (filename, contentType, bytes, date).
+ *
+ * parseTnef() reports files through the parser's listener callback, while
+ * extractTnef() goes one level higher through lookout.mjs and returns
+ * File-object metadata. Use parseTnef() for most cases and extractTnef() when
+ * the test needs the wrapper behaviour (E07).
+ *
+ * Run just this file:
+ *   node --test --test-concurrency=1 tests/core-extraction.test.mjs
+ */
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -68,6 +92,8 @@ test("E03 duplicate filenames receive deterministic unique names", async () => {
   const firstRun = await parseTnef(input);
   const secondRun = await parseTnef(input);
 
+  // A duplicate name is disambiguated by appending an index; the first claimant
+  // keeps the original name. Parsing the same input twice must be identical.
   assert.deepEqual(
     firstRun.map((record) => record.filename),
     ["report.txt", "report.txt0"],
@@ -97,6 +123,8 @@ test("E04 empty filename attributes use the tnef-part fallback sequence", async 
 });
 
 test("E05 codepage-decoded attachment filename is returned as Unicode", async () => {
+  // The filename bytes are CP1252 (0xE9 == 'é'); the parser decodes them using
+  // the OEM codepage attribute declared just before the attachment.
   const input = buildTnef([
     codepageAttribute(1252),
     ...attachmentAttributes({
@@ -122,6 +150,7 @@ test("E06 disable_filename_character_set bypasses codepage conversion", async ()
   ]);
 
   const converted = await parseTnef(input);
+  // CP1252 0x80 is the euro sign; disabling the conversion leaves the raw byte.
   assert.equal(converted[0].filename, "€.txt");
 
   const bypassed = await parseTnef(input, {
@@ -131,6 +160,8 @@ test("E06 disable_filename_character_set bypasses codepage conversion", async ()
 });
 
 test("E07 wrapper preserves long Unicode filenames and strips directories", async () => {
+  // longFilename travels as a Unicode ATTACH_LONG_FILENAME MAPI property; the
+  // wrapper must keep the basename and drop the Windows directory prefix.
   const basename = `日本語-Ω-${"a".repeat(180)}.txt`;
   const input = buildTnef([
     codepageAttribute(1252),
@@ -153,6 +184,8 @@ test("E07 wrapper preserves long Unicode filenames and strips directories", asyn
 });
 
 test("E08 attachment callback exposes declared date and metadata", async () => {
+  // The date attribute is a TNEF_DATE (7 little-endian uint16 fields) that the
+  // callback exposes as record.date.
   const expectedDate = new Date(2025, 0, 2, 3, 4, 5);
   const input = buildTnef([
     ...attachmentAttributes({

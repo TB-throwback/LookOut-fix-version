@@ -1,3 +1,22 @@
+/**
+ * Body, MAPI, and RTF tests (scenarios B01-B07).
+ *
+ * Covers text / HTML body parts, the raw-MAPI dump mode, MAPI property
+ * decoding (scalars, strings, binary, multi-value, GUID-prefixed / named
+ * properties, name and id fallbacks), and RTF decompression.
+ *
+ * Two seams are exercised here:
+ *   - End-to-end: buildMapi() / mapiPropsAttribute() wrap properties in a TNEF
+ *     stream that parseTnef() decodes into body-part files.
+ *   - Direct: readMapiProperties() calls the exported parser.mapi_attr_read()
+ *     on a raw MAPI buffer, and B07 calls parser.rtf_data_parse() directly.
+ *     Prefer the direct seam when asserting byte-level decoding, and the
+ *     end-to-end seam when asserting which files are emitted.
+ *
+ * Run just this file:
+ *   node --test --test-concurrency=1 tests/body-mapi-rtf.test.mjs
+ */
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -27,6 +46,8 @@ import {
   parseTnef,
 } from "./helpers/parser-loader.mjs";
 
+// Reads raw MAPI properties straight through the exported parser function,
+// bypassing the TNEF container. Used to assert byte-level decoding.
 async function readMapiProperties(properties) {
   const parser = await loadParser();
   const mapi = buildMapi(properties);
@@ -98,6 +119,7 @@ test("B03 raw MAPI output follows attach_raw_mapi", async () => {
   assert.equal(enabled.length, 1);
   assert.equal(enabled[0].filename, "body_part_0.txt");
   assert.equal(enabled[0].contentType, "text/plain");
+  // Raw mode dumps each property as "<NAME>: type=<TYPE>; value='<v>'".
   assert.equal(
     Buffer.from(enabled[0].bytes).toString(),
     "SUBJECT: type=STRING; value='Hello'\n",
@@ -169,6 +191,8 @@ test("B04 MAPI scalar properties decode and format correctly", async () => {
   );
 
   assert.equal(records.length, 1);
+  // INT64 renders as zero-padded hex; CLSID as a canonical GUID string; NULL
+  // prints "value=null" with no value array.
   assert.equal(
     Buffer.from(records[0].bytes).toString(),
     [
@@ -254,6 +278,8 @@ test("B06 property names, fallback IDs, and GUID-prefixed properties parse", asy
   );
 
   const [named] = await readMapiProperties([namedProperty]);
+  // A property name with 0x8000 set is GUID-prefixed; the parser strips the
+  // flag from the numeric name but keeps guid / names for display purposes.
   assert.equal(named.type, MAPI_TYPE.INT);
   assert.equal(named.name, 0x8000 | 0x1234);
   assert.equal(named.guid.data1, guidValue.data1);

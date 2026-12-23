@@ -1,3 +1,19 @@
+/**
+ * Robustness and security tests (scenarios R01, R02, R03, R05).
+ *
+ * Covers malformed / truncated input, oversized declared lengths and bad
+ * checksums, unsafe path fragments in filenames, and resource bounds on MAPI
+ * counts and RTF expansion. R04 (the seeded fuzz harness) lives in
+ * tests/robustness-fuzz.test.mjs.
+ *
+ * The parser's internal `assert()` only logs and never throws, so every
+ * assertion here targets externally visible behaviour (return values, thrown
+ * errors, emitted files) rather than internal state.
+ *
+ * Run just this file:
+ *   node --test --test-concurrency=1 tests/robustness-security.test.mjs
+ */
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -67,6 +83,8 @@ test("R01 malformed and truncated inputs fail safely", async () => {
 });
 
 test("R02 oversized declared length terminates and bad checksums continue", async () => {
+  // Patch the 4-byte attribute length field: it starts after the TNEF
+  // signature (4) + key (2) + level (1) + name (2) + type (2) = offset 11.
   function withDeclaredLength(tnef, length) {
     const copy = Uint8Array.from(tnef);
     copy[11] = length & 0xff;
@@ -148,6 +166,8 @@ test("R03 path fragments, NUL, and control characters become safe basenames", as
 test("R05 oversized MAPI counts and RTF expansions are rejected", async () => {
   const parser = await loadParser();
 
+  // A property count larger than the buffer could possibly hold must be
+  // rejected before any array is allocated from it.
   const hugePropertyCount = bytesToBinary([
     0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0,
   ]);
@@ -175,6 +195,8 @@ test("R05 oversized MAPI counts and RTF expansions are rejected", async () => {
   ]);
   assert.equal(parser.rtf_data_parse(oversizedRtf, oversizedRtf.length), null);
 
+  // End-to-end: a bogus MAPI count embedded in a TNEF stream must yield no
+  // body parts rather than throw or allocate.
   const bogusMapiAttribute = tnefAttribute(
     LVL_MESSAGE,
     TNEF_ATTR.MAPI_PROPS,

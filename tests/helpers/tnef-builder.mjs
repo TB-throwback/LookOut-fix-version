@@ -1,3 +1,46 @@
+/**
+ * Synthetic TNEF / MAPI / RTF byte-stream builder for the test suite.
+ *
+ * Why this exists
+ * ---------------
+ * The suite never checks in opaque binary fixtures. Instead, each test
+ * describes the TNEF structure it needs in code and this module serialises it
+ * to bytes. That keeps the tests small, reviewable, offline, and free of
+ * third-party (GPL) sample files. See tests/README.md for the full workflow.
+ *
+ * TNEF container produced by `buildTnef()`:
+ *
+ *   offset  size  field
+ *   0       4     signature 0x223e9f78
+ *   4       2     key (arbitrary, usually 0)
+ *   6       ...   zero or more attributes
+ *
+ * Each attribute produced by `tnefAttribute()`:
+ *
+ *   offset  size  field
+ *   0       1     level (LVL_MESSAGE 0x1 or LVL_ATTACHMENT 0x2)
+ *   1       2     name  (TNEF_ATTR.*)
+ *   3       2     type  (TNEF_TYPE.*)
+ *   5       4     payload length, little-endian
+ *   9       N     payload
+ *   9+N     2     checksum = sum(payload bytes) & 0xffff
+ *
+ * MAPI properties produced by `buildMapi()` + the `mapi*Property()` helpers:
+ *
+ *   0       4     number of properties
+ *   ...           each property: type (2), name (2), then a type-specific payload
+ *
+ * A property name with GUID_EXISTS_FLAG (0x8000) set is followed by a 16-byte
+ * GUID, a 4-byte name count, and then either that many length-prefixed names or
+ * a single 4-byte numeric name. Multi-valued properties set MULTI_VALUE_FLAG
+ * (0x1000) on the type and prefix their values with a count.
+ *
+ * Helpers are intentionally small and scenario-specific: add one only when a
+ * test actually needs it, and prefer building the precise bytes a case asserts
+ * over a general-purpose generator. All integers are little-endian unless
+ * noted.
+ */
+
 export const LVL_MESSAGE = 0x1;
 const LVL_ATTACHMENT = 0x2;
 

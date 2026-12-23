@@ -1,3 +1,23 @@
+/**
+ * Preference tests (scenarios I01, I02).
+ *
+ * I01 and I02 test the storage helpers directly (src/scripts/storage.mjs):
+ * applying defaults and stored overrides, and migrating legacy LookOut
+ * preferences. These are the two "initial" integration scenarios.
+ *
+ * The remaining integration scenarios (I03-I06: junk filtering, attachment
+ * eligibility, body replacement, calendar collection) are deferred and are not
+ * covered here. They require extracting the message-orchestration logic out of
+ * background.js into a testable module and driving it with a `browser` mock.
+ *
+ * Tests install a minimal `globalThis.browser` mock and never import
+ * background.js, whose top-level code performs Thunderbird startup work. Keep
+ * mocks as small as the code under test requires.
+ *
+ * Run just this file:
+ *   node --test --test-concurrency=1 tests/integration-preferences.test.mjs
+ */
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { getPrefs, migratePrefs } from "../src/scripts/storage.mjs";

@@ -2,6 +2,9 @@
 //
 // Usage: node fuzz-runner.mjs <base64-encoded input>
 //
+// Spawned by tests/robustness-fuzz.test.mjs; see tests/README.md for how the
+// harness works and how to run it.
+//
 // The parser is expected to either return normally or raise a controlled
 // parse error for malformed input. Both outcomes count as "survived" and exit
 // with status 0. A process-level crash (uncaught fatal error, signal) or a hang
