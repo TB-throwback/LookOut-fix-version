@@ -14,6 +14,7 @@ export const TNEF_TYPE = {
 };
 
 export const TNEF_ATTR = {
+  MESSAGE_CLASS: 0x8008,
   BODY: 0x800c,
   ATTACH_DATA: 0x800f,
   ATTACH_TITLE: 0x8010,
@@ -25,18 +26,35 @@ export const TNEF_ATTR = {
 };
 
 export const MAPI_PROP = {
+  MESSAGE_CLASS: 0x001a,
   SUBJECT: 0x0037,
+  CONVERSATION_TOPIC: 0x0070,
   BODY_HTML: 0x1013,
   ATTACH_LONG_FILENAME: 0x3707,
   ATTACH_MIME_TAG: 0x370e,
 };
 
-const MAPI_TYPE = {
+export const MAPI_TYPE = {
+  NULL: 0x0001,
+  SHORT: 0x0002,
+  INT: 0x0003,
+  FLOAT: 0x0004,
+  DOUBLE: 0x0005,
+  CURRENCY: 0x0006,
+  APPTIME: 0x0007,
+  ERROR: 0x000a,
+  BOOLEAN: 0x000b,
+  INT64: 0x0014,
   STRING: 0x001e,
   UNICODE_STRING: 0x001f,
+  SYSTIME: 0x0040,
+  CLSID: 0x0048,
+  BINARY: 0x0102,
 };
 
 const MAPI_MULTI_VALUE_FLAG = 0x1000;
+const MAPI_GUID_EXISTS_FLAG = 0x8000;
+const FILETIME_EPOCH_DIFF = 0x019db1ded53e8000n;
 
 function uint16(value) {
   return [value & 0xff, (value >>> 8) & 0xff];
@@ -57,6 +75,33 @@ export function latin1(text) {
 
 function utf16le(text) {
   return Array.from(Buffer.from(text, "utf16le"));
+}
+
+function uint64(value) {
+  const big = BigInt(value);
+  return Array.from({ length: 8 }, (_, index) =>
+    Number((big >> BigInt(index * 8)) & 0xffn),
+  );
+}
+
+function floatBytes(value, size) {
+  const buffer = new ArrayBuffer(size);
+  const view = new DataView(buffer);
+  if (size === 4) {
+    view.setFloat32(0, value, true);
+  } else {
+    view.setFloat64(0, value, true);
+  }
+  return Array.from(new Uint8Array(buffer));
+}
+
+function guidBytes(guid) {
+  return [
+    ...uint32(guid.data1),
+    ...uint16(guid.data2),
+    ...uint16(guid.data3),
+    ...Array.from(guid.data4),
+  ];
 }
 
 function toBytes(data) {
@@ -144,8 +189,88 @@ export function textBodyAttribute(text) {
   );
 }
 
+export function messageClassAttribute(text) {
+  return tnefAttribute(
+    LVL_MESSAGE,
+    TNEF_ATTR.MESSAGE_CLASS,
+    TNEF_TYPE.STRING,
+    latin1(text),
+  );
+}
+
 function propertyHeader(name, type) {
   return [...uint16(type), ...uint16(name)];
+}
+
+function mapiScalarPayload(type, value) {
+  switch (type) {
+    case MAPI_TYPE.NULL:
+      return [];
+    case MAPI_TYPE.SHORT:
+    case MAPI_TYPE.BOOLEAN:
+      return [...uint16(value), 0, 0];
+    case MAPI_TYPE.INT:
+    case MAPI_TYPE.ERROR:
+      return uint32(value);
+    case MAPI_TYPE.FLOAT:
+      return floatBytes(value, 4);
+    case MAPI_TYPE.DOUBLE:
+    case MAPI_TYPE.CURRENCY:
+      return floatBytes(value, 8);
+    case MAPI_TYPE.INT64:
+      return uint64(value);
+    case MAPI_TYPE.APPTIME:
+    case MAPI_TYPE.SYSTIME: {
+      const filetime = BigInt(value.getTime()) * 10000n + FILETIME_EPOCH_DIFF;
+      return uint64(filetime);
+    }
+    case MAPI_TYPE.CLSID:
+      return guidBytes(value);
+    default:
+      throw new Error(`Unsupported MAPI scalar type: 0x${type.toString(16)}`);
+  }
+}
+
+export function mapiScalarProperty(name, type, value) {
+  return [
+    ...propertyHeader(name, type),
+    ...mapiScalarPayload(type, value),
+  ];
+}
+
+export function mapiNamedScalarProperty(
+  name,
+  type,
+  value,
+  { guid, names = [], numericName = name } = {},
+) {
+  const bytes = [
+    ...propertyHeader(name | MAPI_GUID_EXISTS_FLAG, type),
+    ...guidBytes(guid),
+    ...uint32(names.length),
+  ];
+
+  if (names.length > 0) {
+    for (const namedProperty of names) {
+      const encoded = latin1(namedProperty);
+      bytes.push(...uint32(encoded.length), ...padTo4(encoded));
+    }
+  } else {
+    bytes.push(...uint32(numericName));
+  }
+
+  bytes.push(...mapiScalarPayload(type, value));
+  return bytes;
+}
+
+export function mapiBinaryProperty(name, value) {
+  const raw = toBytes(value);
+  return [
+    ...propertyHeader(name, MAPI_TYPE.BINARY),
+    ...uint32(1),
+    ...uint32(raw.length),
+    ...padTo4(raw),
+  ];
 }
 
 export function mapiStringProperty(name, value, { unicode = false } = {}) {
@@ -184,6 +309,15 @@ export function buildMapi(properties = []) {
     bytes.push(...property);
   }
   return bytes;
+}
+
+export function mapiPropsAttribute(properties = []) {
+  return tnefAttribute(
+    LVL_MESSAGE,
+    TNEF_ATTR.MAPI_PROPS,
+    TNEF_TYPE.BYTE,
+    buildMapi(properties),
+  );
 }
 
 export function attachmentAttributes({

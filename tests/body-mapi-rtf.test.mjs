@@ -5,14 +5,31 @@ import {
   buildTnef,
   LVL_MESSAGE,
   MAPI_PROP,
+  MAPI_TYPE,
+  mapiBinaryProperty,
   mapiMultiStringProperty,
+  mapiNamedScalarProperty,
+  mapiPropsAttribute,
+  mapiScalarProperty,
   mapiStringProperty,
+  messageClassAttribute,
   textBodyAttribute,
   TNEF_ATTR,
   TNEF_TYPE,
   tnefAttribute,
 } from "./helpers/tnef-builder.mjs";
-import { parseTnef } from "./helpers/parser-loader.mjs";
+import {
+  binaryToBytes,
+  bytesToBinary,
+  loadParser,
+  parseTnef,
+} from "./helpers/parser-loader.mjs";
+
+async function readMapiProperties(properties) {
+  const parser = await loadParser();
+  const mapi = buildMapi(properties);
+  return parser.mapi_attr_read(bytesToBinary(mapi), mapi.length);
+}
 
 test("B01 text body respects default and custom body_part_prefix", async () => {
   const input = buildTnef([textBodyAttribute("Hello body")]);
@@ -82,5 +99,209 @@ test("B03 raw MAPI output follows attach_raw_mapi", async () => {
   assert.equal(
     Buffer.from(enabled[0].bytes).toString(),
     "SUBJECT: type=STRING; value='Hello'\n",
+  );
+});
+
+test("B04 MAPI scalar properties decode and format correctly", async () => {
+  const systimeDate = new Date(Date.UTC(2025, 0, 2, 3, 4, 5));
+  const guidValue = {
+    data1: 0x01020304,
+    data2: 0x0506,
+    data3: 0x0708,
+    data4: [9, 10, 11, 12, 13, 14, 15, 16],
+  };
+
+  const decoded = await readMapiProperties([
+    mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.SHORT, 0x1234),
+    mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.INT, 123456),
+    mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.BOOLEAN, 1),
+    mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.INT64, 0x0102030405n),
+    mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.FLOAT, 1.5),
+    mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.DOUBLE, 2.25),
+    mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.SYSTIME, systimeDate),
+    mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.NULL),
+    mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.CLSID, guidValue),
+  ]);
+
+  assert.equal(decoded.length, 10);
+  const [short, int, boolean, int64, float, double, systime, nullProp, clsid] =
+    decoded;
+
+  assert.equal(short.type, MAPI_TYPE.SHORT);
+  assert.equal(short.values[0], 0x1234);
+  assert.equal(int.type, MAPI_TYPE.INT);
+  assert.equal(int.values[0], 123456);
+  assert.equal(boolean.type, MAPI_TYPE.BOOLEAN);
+  assert.equal(boolean.values[0], 1);
+  assert.equal(int64.type, MAPI_TYPE.INT64);
+  assert.equal(int64.values[0], Number(0x0102030405n));
+  assert.equal(float.type, MAPI_TYPE.FLOAT);
+  assert.equal(float.values[0], 1.5);
+  assert.equal(double.type, MAPI_TYPE.DOUBLE);
+  assert.equal(double.values[0], 2.25);
+  assert.equal(systime.type, MAPI_TYPE.SYSTIME);
+  assert.equal(systime.values[0].getTime(), systimeDate.getTime());
+  assert.equal(nullProp.type, MAPI_TYPE.NULL);
+  assert.equal(nullProp.num_values, 0);
+  assert.equal(nullProp.values, null);
+  assert.equal(clsid.type, MAPI_TYPE.CLSID);
+  assert.equal(clsid.values[0].data1, guidValue.data1);
+  assert.equal(clsid.values[0].data2, guidValue.data2);
+  assert.equal(clsid.values[0].data3, guidValue.data3);
+  assert.deepEqual(Array.from(clsid.values[0].data4), guidValue.data4);
+
+  const records = await parseTnef(
+    buildTnef([
+      mapiPropsAttribute([
+        mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.SHORT, 0x1234),
+        mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.INT, 123456),
+        mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.BOOLEAN, 1),
+        mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.INT64, 0x0102030405n),
+        mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.FLOAT, 1.5),
+        mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.DOUBLE, 2.25),
+        mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.NULL),
+        mapiScalarProperty(MAPI_PROP.SUBJECT, MAPI_TYPE.CLSID, guidValue),
+      ]),
+    ]),
+    { attach_raw_mapi: true },
+  );
+
+  assert.equal(records.length, 1);
+  assert.equal(
+    Buffer.from(records[0].bytes).toString(),
+    [
+      "SUBJECT: type=SHORT; value='4660'",
+      "SUBJECT: type=INT; value='123456'",
+      "SUBJECT: type=BOOLEAN; value='1'",
+      "SUBJECT: type=INT64; value=0000000102030405",
+      "SUBJECT: type=FLOAT; value='1.5'",
+      "SUBJECT: type=DOUBLE; value='2.25'",
+      "SUBJECT: type=NULL; value=null",
+      "SUBJECT: type=CLSID; value=01020304-0506-0708-090a-0b0c0d0e0f10",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("B05 MAPI strings, binary values, and multi-value counts survive decoding", async () => {
+  const [stringProp] = await readMapiProperties([
+    mapiStringProperty(MAPI_PROP.SUBJECT, "Hello"),
+  ]);
+  assert.equal(stringProp.type, MAPI_TYPE.STRING);
+  assert.equal(stringProp.num_values, 1);
+  assert.deepEqual(stringProp.values, ["Hello"]);
+
+  const [unicodeProp] = await readMapiProperties([
+    mapiStringProperty(MAPI_PROP.SUBJECT, "café 日本", { unicode: true }),
+  ]);
+  assert.equal(unicodeProp.type, MAPI_TYPE.UNICODE_STRING);
+  assert.equal(unicodeProp.num_values, 1);
+  assert.deepEqual(unicodeProp.values, ["café 日本"]);
+
+  const binaryValue = [0, 1, 2, 253, 254, 255];
+  const [binaryProp] = await readMapiProperties([
+    mapiBinaryProperty(MAPI_PROP.SUBJECT, binaryValue),
+  ]);
+  assert.equal(binaryProp.type, MAPI_TYPE.BINARY);
+  assert.equal(binaryProp.num_values, 1);
+  assert.deepEqual([...binaryToBytes(binaryProp.values[0])], binaryValue);
+
+  const [multiProp] = await readMapiProperties([
+    mapiMultiStringProperty(MAPI_PROP.SUBJECT, ["one", "two", "three"]),
+  ]);
+  assert.equal(multiProp.type, MAPI_TYPE.STRING);
+  assert.equal(multiProp.num_values, 3);
+  assert.deepEqual(multiProp.values, ["one", "two", "three"]);
+
+  const records = await parseTnef(
+    buildTnef([
+      mapiPropsAttribute([
+        mapiMultiStringProperty(MAPI_PROP.SUBJECT, ["one", "two"]),
+        mapiBinaryProperty(MAPI_PROP.CONVERSATION_TOPIC, binaryValue),
+      ]),
+    ]),
+    { attach_raw_mapi: true },
+  );
+
+  assert.equal(records.length, 1);
+  assert.equal(
+    Buffer.from(records[0].bytes).toString(),
+    [
+      "SUBJECT: type=STRING; num-values=2; value='one'",
+      "CONVERSATION_TOPIC: type=BINARY; data=base64,AAEC/f7/",
+      "",
+    ].join("\n"),
+  );
+});
+
+test("B06 property names, fallback IDs, and GUID-prefixed properties parse", async () => {
+  const guidValue = {
+    data1: 0x01020304,
+    data2: 0x0506,
+    data3: 0x0708,
+    data4: [9, 10, 11, 12, 13, 14, 15, 16],
+  };
+  const namedProperty = mapiNamedScalarProperty(
+    0x1234,
+    MAPI_TYPE.INT,
+    42,
+    {
+      guid: guidValue,
+      names: ["X-Test-Property"],
+    },
+  );
+
+  const [named] = await readMapiProperties([namedProperty]);
+  assert.equal(named.type, MAPI_TYPE.INT);
+  assert.equal(named.name, 0x8000 | 0x1234);
+  assert.equal(named.guid.data1, guidValue.data1);
+  assert.equal(named.guid.data2, guidValue.data2);
+  assert.equal(named.guid.data3, guidValue.data3);
+  assert.deepEqual(Array.from(named.guid.data4), guidValue.data4);
+  assert.equal(named.num_names, 1);
+  assert.deepEqual(named.names, ["X-Test-Property"]);
+  assert.equal(named.num_values, 1);
+  assert.deepEqual(named.values, [42]);
+
+  const namedRaw = await parseTnef(
+    buildTnef([mapiPropsAttribute([namedProperty])]),
+    { attach_raw_mapi: true },
+  );
+  assert.equal(
+    Buffer.from(namedRaw[0].bytes).toString(),
+    "9234: type=INT; value='42'\n",
+  );
+
+  async function rawNameFor(messageClass, property) {
+    const attributes = [mapiPropsAttribute([property])];
+    if (messageClass) {
+      attributes.unshift(messageClassAttribute(messageClass));
+    }
+    const records = await parseTnef(buildTnef(attributes), {
+      attach_raw_mapi: true,
+    });
+    const rawBody = records.find((record) => record.contentType === "text/plain");
+    return Buffer.from(rawBody.bytes).toString();
+  }
+
+  const messageClassProperty = mapiScalarProperty(
+    MAPI_PROP.MESSAGE_CLASS,
+    MAPI_TYPE.INT,
+    7,
+  );
+  assert.equal(
+    await rawNameFor("IPM.Appointment", messageClassProperty),
+    "MEETING_OWNER_CRITICAL_CHANGE: type=INT; value='7'\n",
+  );
+  assert.equal(
+    await rawNameFor("IPM.Note", messageClassProperty),
+    "MESSAGE_CLASS: type=INT; value='7'\n",
+  );
+  assert.equal(
+    await rawNameFor(
+      "IPM.Note",
+      mapiScalarProperty(0x7abc, MAPI_TYPE.INT, 9),
+    ),
+    "7abc: type=INT; value='9'\n",
   );
 });

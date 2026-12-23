@@ -15,7 +15,7 @@ const DEFAULT_PREFS = {
 
 let mapiLoaded = false;
 
-async function loadParser() {
+export async function loadParser() {
   if (!mapiLoaded) {
     const mapiPath = fileURLToPath(
       new URL("../../src/scripts/mapi_props.js", import.meta.url),
@@ -34,8 +34,12 @@ export async function loadWrapper() {
   return import("../../src/scripts/lookout.mjs");
 }
 
-function binaryToBytes(data) {
+export function binaryToBytes(data) {
   return Uint8Array.from(data, (char) => char.charCodeAt(0) & 0xff);
+}
+
+export function bytesToBinary(bytes) {
+  return Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
 }
 
 export async function parseTnef(input, prefs = {}) {

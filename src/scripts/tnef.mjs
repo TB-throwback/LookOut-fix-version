@@ -224,73 +224,25 @@ function to_hex(x, len) {
 }
 
 
+function GETFLOATBYTES(p, i, length) {
+  var bytes = new Uint8Array(length);
+  for (var j = 0; j < length; j++) {
+    bytes[j] = typeof (p) == "string" ? p.charCodeAt(i + j) & 0xff : p[i + j] & 0xff;
+  }
+  return bytes;
+}
+
 function GETFLT32(p, i) {
-  // struct IEEE754FloatMPN { uint mantissa : 23; uint biased_exponent : 8; guint sign : 1; };
   if (arguments.length < 2)
     i = 0;
-
-  var bin = typeof (p) == "string" ? [p.charCodeAt(i), p.charCodeAt(i + 1),
-  p.charCodeAt(i + 2), p.charCodeAt(i + 3)] : p.slice(i, i + 4);
-  var precision_bits = 23, bias = 127; // IEEE754 Float
-  var signal = 0x80 & bin[3], exponent = ((0xEF & bin[3]) << 1) + ((0x80 & bin[2]) >> 7);
-  var significand = 0, divisor = 0.5, byte_idx = 2, start_bit, mask;
-
-  do {
-    start_bit = precision_bits % 8 || 8;
-    mask = 1 << start_bit;
-    while (mask >>= 1) {
-      if ((bin[byte_idx] & mask) != 0)
-        significand += divisor;
-      divisor *= 0.5;
-    }
-    precision_bits -= start_bit;
-    byte_idx--;
-  } while (precision_bits);
-
-  if (exponent == 255) // IEEE754 Float ((bias << 1) + 1)
-    return (significand ? NaN : signal ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY);
-  else if (exponent && significand)
-    return ((1 + signal * -2) * Math.pow(2, exponent - 127) * (1 + significand));
-  else if (!exponent && significand)
-    return ((1 + signal * -2) * Math.pow(2, -126) * significand);
-  else
-    return (0);
+  return new DataView(GETFLOATBYTES(p, i, 4).buffer).getFloat32(0, true);
 }
 
 
 function GETDBL64(p, i) {
-  // strut IEEE754DoubleMPN { uint mantissa_low : 32; uint mantissa_high : 20; uint biased_exponent : 11; uint sign : 1; };
   if (arguments.length < 2)
     i = 0;
-
-  var bin = typeof (p) == "string" ? [p.charCodeAt(i), p.charCodeAt(i + 1),
-  p.charCodeAt(i + 2), p.charCodeAt(i + 3),
-  p.charCodeAt(i + 4), p.charCodeAt(i + 5),
-  p.charCodeAt(i + 6), p.charCodeAt(i + 7)] : p.slice(i, i + 8);
-  var precision_bits = 52, bias = 1023; // IEEE754 Double
-  var signal = 0x80 & bin[7], exponent = ((0xEF & bin[7]) << 4) + ((0xF0 & bin[6]) >> 4);
-  var significand = 0, divisor = 0.5, byte_idx = 6, start_bit, mask;
-
-  do {
-    start_bit = precision_bits % 8 || 8;
-    mask = 1 << start_bit;
-    while (mask >>= 1) {
-      if ((bin[byte_idx] & mask) != 0)
-        significand += divisor;
-      divisor *= 0.5;
-    }
-    precision_bits -= start_bit;
-    byte_idx--;
-  } while (precision_bits);
-
-  if (exponent == 2047) // IEEE754 Double ((bias << 1) + 1)
-    return (significand ? NaN : signal ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY);
-  else if (exponent && significand)
-    return ((1 + signal * -2) * Math.pow(2, exponent - 1023) * (1 + significand));
-  else if (!exponent && significand)
-    return ((1 + signal * -2) * Math.pow(2, -1022) * significand);
-  else
-    return (0);
+  return new DataView(GETFLOATBYTES(p, i, 8).buffer).getFloat64(0, true);
 }
 
 
@@ -641,7 +593,7 @@ GUID.prototype = {
   data1: 0,
   data2: 0,
   data3: 0,
-  data4: Array(8)
+  data4: null
 }
 
 function MAPIAttr() {
@@ -664,6 +616,7 @@ function pad_to_4byte(x) {
 
 function guid_parse_buf(buf, idx) {
   var guid = new GUID();
+  guid.data4 = Array(8);
 
   assert(buf);
 
@@ -671,13 +624,13 @@ function guid_parse_buf(buf, idx) {
   guid.data2 = GETINT16(buf, idx + 4);
   guid.data3 = GETINT16(buf, idx + 6);
   for (var i = 0; i < 8; i++)
-    guid.data4[i] = buf[idx + 8 + i];
+    guid.data4[i] = typeof (buf) == "string" ? buf.charCodeAt(idx + 8 + i) : buf[idx + 8 + i];
 
   return (guid);
 }
 
 // parses out the MAPI attibutes hidden in the character buffer
-function mapi_attr_read(buf, len) {
+export function mapi_attr_read(buf, len) {
   var idx = 0;
   var i = 0;
   var num_properties = GETINT32(buf, idx);
@@ -1190,6 +1143,17 @@ function tnef_pack_handle_rtf_data(pkg, mattr, listener) {
 }
 
 
+function format_guid(guid) {
+  var data4 = "";
+  for (var i = 0; i < guid.data4.length; i++)
+    data4 += to_hex(guid.data4[i], 1);
+
+  return to_hex(guid.data1, 4) + "-" +
+    to_hex(guid.data2, 2) + "-" +
+    to_hex(guid.data3, 2) + "-" +
+    data4.slice(0, 4) + "-" + data4.slice(4);
+}
+
 function tnef_pack_handle_mapi_attrs(pkg, mattrs, listener) {
   var data = "";
   var i = 0;
@@ -1200,15 +1164,12 @@ function tnef_pack_handle_mapi_attrs(pkg, mattrs, listener) {
   for (i = 0; i < mattrs.length && mattrs[i]; i++) {
     data += mattr_name_to_string(mattrs[i].name, pkg.msg_class) +
       ": type=" + mattr_type_to_string(mattrs[i].type) + ";";
-    if (mattrs[i].values) {
+    if (mattrs[i].type == MAPI_NULL) {
+      data += " value=null";
+    } else if (mattrs[i].values) {
       switch (mattrs[i].type) {
-        case MAPI_NULL:
-          data += " value=null";
-          break;
         case MAPI_CLSID:
-          data += " value=" + to_hex(mattrs[i].values[0].data1) + "-" +
-            to_hex(mattrs[i].values[0].data2) + "-" + to_hex(mattrs[i].values[0].data3) + "-" +
-            to_hex(mattrs[i].values[0].data4);
+          data += " value=" + format_guid(mattrs[i].values[0]);
           break;
         case MAPI_INT64:
           data += " value=" + to_hex(mattrs[i].values[0], 8);
