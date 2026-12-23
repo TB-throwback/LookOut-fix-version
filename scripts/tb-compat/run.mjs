@@ -208,8 +208,16 @@ function readAddonState(profileDir, addonId) {
   if (!addon) {
     return { status: "absent" };
   }
-  const enabled = addon.active === true && addon.appDisabled === false && addon.userDisabled === false;
-  return { status: enabled ? "enabled" : "disabled", addon };
+  if (addon.active === true && addon.appDisabled === false && addon.userDisabled === false) {
+    return { status: "enabled", addon };
+  }
+  // Terminally disabled (compatibility cap or user action): a restart will not
+  // change this, so there is no point waiting for it.
+  if (addon.appDisabled === true || addon.userDisabled === true) {
+    return { status: "disabled", addon };
+  }
+  // Present but not active yet (still starting up).
+  return { status: "pending", addon };
 }
 
 function sleep(ms) {
@@ -221,7 +229,9 @@ async function waitForLoad(profileDir, addonId, { timeoutMs, logPath, proc }) {
   let last = { status: "missing" };
   while (Date.now() < deadline) {
     last = readAddonState(profileDir, addonId);
-    if (last.status === "enabled") {
+    // `enabled` and `disabled` are terminal; keep waiting only while the add-on
+    // is not present yet (missing/absent/pending).
+    if (last.status === "enabled" || last.status === "disabled") {
       return last;
     }
     if (proc.exitCode !== null) {

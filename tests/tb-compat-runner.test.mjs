@@ -56,7 +56,7 @@ test("parseArgs rejects unknown arguments", () => {
   assert.throws(() => parseArgs(["--nope"]), /Unknown argument/);
 });
 
-test("readAddonState reports enabled, disabled, absent, missing and unparseable", async (t) => {
+test("readAddonState reports enabled, disabled, pending, absent, missing and unparseable", async (t) => {
   const dir = await mkdtemp(join(tmpdir(), "tb-compat-state-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const id = "lookout@s3_fix_version";
@@ -78,6 +78,13 @@ test("readAddonState reports enabled, disabled, absent, missing and unparseable"
     JSON.stringify({ addons: [{ id, active: false, appDisabled: true, userDisabled: false }] }),
   );
   assert.equal(readAddonState(dir, id).status, "disabled");
+
+  // present but not yet active -> pending (keep waiting)
+  await writeFile(
+    path,
+    JSON.stringify({ addons: [{ id, active: false, appDisabled: false, userDisabled: false }] }),
+  );
+  assert.equal(readAddonState(dir, id).status, "pending");
 
   // absent
   await writeFile(path, JSON.stringify({ addons: [{ id: "other@id", active: true }] }));
