@@ -227,3 +227,75 @@ test("C05 contact data emits a vCard with supported fields", async () => {
     ].join("\n"),
   );
 });
+
+test("C06 incomplete data is skipped and special characters are escaped everywhere", async () => {
+  const incompleteAppointment = buildTnef([
+    messageClassAttribute("IPM.Appointment"),
+    mapiPropsAttribute([
+      mapiStringProperty(MAPI_PROP.SUBJECT, "no appointment fields"),
+    ]),
+  ]);
+  assert.equal((await parseTnef(incompleteAppointment)).length, 0);
+
+  const incompleteContact = buildTnef([
+    mapiPropsAttribute([
+      mapiStringProperty(MAPI_PROP.CONTACT_BUSINESS_PHONE, "+1-555-0000"),
+    ]),
+  ]);
+  assert.equal((await parseTnef(incompleteContact)).length, 0);
+
+  const special = 'one,two;three "quote" "again" back\\slash\\here\nline2;done';
+  const escaped =
+    'one\\,two\\;three \\"quote\\" \\"again\\" back\\\\slash\\\\here\\nline2\\;done';
+
+  const appointmentInput = buildTnef([
+    messageClassAttribute("IPM.Appointment"),
+    mapiPropsAttribute([
+      mapiStringProperty(MAPI_PROP.SENDER_NAME, special),
+      mapiStringProperty(MAPI_PROP.SENDER_EMAIL_ADDRESS, "organizer@example.com"),
+      mapiStringProperty(MAPI_PROP.CONVERSATION_TOPIC, special),
+      mapiNamedStringProperty(MAPI_PROP.APPOINTMENT_LOCATION, special, {
+        guid: PSETID_APPOINTMENT,
+      }),
+      mapiScalarProperty(
+        MAPI_PROP.START_DATE,
+        MAPI_TYPE.SYSTIME,
+        new Date(Date.UTC(2025, 0, 2)),
+      ),
+    ]),
+  ]);
+
+  const appointmentRecords = await parseTnef(appointmentInput);
+  assert.equal(appointmentRecords.length, 1);
+  const appointmentLines = Buffer.from(appointmentRecords[0].bytes)
+    .toString()
+    .split("\n");
+  assert.ok(
+    appointmentLines.includes(
+      'ORGANIZER;PARTSTAT=ACCEPTED;ROLE=CHAIR;CN="' +
+        escaped +
+        '":mailto:organizer@example.com',
+    ),
+  );
+  assert.ok(appointmentLines.includes("SUMMARY:" + escaped));
+  assert.ok(appointmentLines.includes("LOCATION:" + escaped));
+
+  const contactInput = buildTnef([
+    mapiPropsAttribute([
+      mapiStringProperty(MAPI_PROP.SENDER_SEARCH_KEY, special),
+      mapiStringProperty(MAPI_PROP.COMPANY_NAME, special),
+      mapiStringProperty(MAPI_PROP.TITLE, special),
+      mapiStringProperty(MAPI_PROP.CONTACT_BUSINESS_PHONE, special),
+    ]),
+  ]);
+
+  const contactRecords = await parseTnef(contactInput);
+  assert.equal(contactRecords.length, 1);
+  const contactLines = Buffer.from(contactRecords[0].bytes)
+    .toString()
+    .split("\n");
+  assert.ok(contactLines.includes("FN:" + escaped));
+  assert.ok(contactLines.includes("ORG:" + escaped));
+  assert.ok(contactLines.includes("TITLE:" + escaped));
+  assert.ok(contactLines.includes("TEL;TYPE=work,voice:" + escaped));
+});

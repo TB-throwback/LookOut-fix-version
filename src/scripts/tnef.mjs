@@ -939,18 +939,8 @@ function rtf_to_escaped_text(rtf_data) {
       if (index == target)
         tnef_log_msg("found target block_depth = " + block_depth + ", in_escape = " + in_escape, 7);
       if (block_depth == 1 && !in_escape) {
-        if (cur_char == '\n') {
-          text += "\\n";
-        } else if (cur_char == '\r') {
-          // intentionally empty
-        } else if (cur_char == ';') {
-          text += "\\;";
-        } else if (cur_char == ',') {
-          text += "\\,";
-        } else if (cur_char == '\\') {
-          text += "\\";
-        } else {
-          text += cur_char;
+        if (cur_char != '\r') {
+          text += mescape(cur_char);
         }
       }
     }
@@ -1211,65 +1201,61 @@ function tnef_pack_handle_mapi_attrs(pkg, mattrs, listener) {
 }
 
 function mescape(str) {
-  var i = 0;
-  var newstr;
-
-  newstr = str.replace("\n", "\\n");
-  newstr = newstr.replace("\t", "\\t");
-  newstr = newstr.replace(",", "\\,");
-  newstr = newstr.replace("\"", "\\\"");
-
-  return (newstr);
+  return ("" + str)
+    .replace(/\\/g, "\\\\")
+    .replace(/\r\n|\r|\n/g, "\\n")
+    .replace(/\t/g, "\\t")
+    .replace(/,/g, "\\,")
+    .replace(/;/g, "\\;")
+    .replace(/"/g, "\\\"");
 }
 
 function tnef_pack_handle_contact_data(pkg, mattrs, listener) {
   var vcal_str = "";
   var mattr = null;
+  var has_fn = false;
 
   mattr = mapi_attr_find(mattrs, MAPI_SENDER_SEARCH_KEY);
   if (!mattr || mattr.values[0] == 0)
     mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_ORGANIZER_ALIAS);
   if (mattr && mattr.num_values > 0) {
-    var i = mattr.values[0].indexOf(":");
-    if (i < 0)
-      i = 0;
-    else
-      i++;
-    if (mescape(mattr.values[0]).length > 1)
+    if (("" + mattr.values[0]).trim() != "") {
       vcal_str += "FN:" + mescape(mattr.values[0]) + "\n";
+      has_fn = true;
+    }
   }
   mattr = mapi_attr_find(mattrs, MAPI_COMPANY_NAME);
   if (mattr && mattr.num_values > 0) {
-    vcal_str += "ORG:" + mattr.values[0] + "\n";
+    vcal_str += "ORG:" + mescape(mattr.values[0]) + "\n";
   }
   mattr = mapi_attr_find(mattrs, MAPI_TITLE);
   if (mattr && mattr.num_values > 0) {
-    vcal_str += "TITLE:" + mattr.values[0] + "\n";
+    vcal_str += "TITLE:" + mescape(mattr.values[0]) + "\n";
   }
 
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_BUSINESS_PHONE);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=work,voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=work,voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_HOME_PHONE);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=home,voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=home,voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_PRIMARY_PHONE);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=pref,voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=pref,voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_BUSINESS_PHONE_2);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=work,voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=work,voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_OTHER_PHONE);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_MOBILE_PHONE);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=cell,voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=cell,voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_BUSINESS_FAX);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=work,fax:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=work,fax:" + mescape(mattr.values[0]) + "\n";
 
-  if (vcal_str) {
+  if (has_fn) {
     vcal_str = "VERSION:2.1\n" + vcal_str;
     vcal_str = "PRODID:-//Mozilla//Mozilla Mail//EN\n" + vcal_str;
     vcal_str = "BEGIN:VCARD\n" + vcal_str;
@@ -1335,9 +1321,9 @@ function tnef_pack_appt_attendees_ics(pkg, liststr, role) {
     if (parts_test) {
       vcal_str += "ATTENDEE;PARTSTAT=NEEDS-ACTION;ROLE=" + role + ";RSVP=TRUE";
       if (parts.length > 1 && parts[1] && parts[1] != "") {
-        vcal_str += ";CN=\"" + parts[0] + "\":mailto:\"" + parts[1] + "\"\n";
+        vcal_str += ";CN=\"" + mescape(parts[0]) + "\":mailto:\"" + mescape(parts[1]) + "\"\n";
       } else {
-        vcal_str += ":" + parts[0] + "\n";
+        vcal_str += ":" + mescape(parts[0]) + "\n";
       }
     }
   }
@@ -1349,6 +1335,7 @@ function tnef_pack_appt_attendees_ics(pkg, liststr, role) {
 function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
   var vcal_str = "BEGIN:VCALENDAR\n";
   var mattr = null;
+  var has_content = false;
   var is_meeting = pkg.msg_class.indexOf(".Meeting.") >= 0;
 
   if (pkg.msg_class && (pkg.msg_class.indexOf(".MtgCncl") >= 0 ||
@@ -1373,18 +1360,23 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     for (i = 0; i < mattr.values[0].length; i++)
       vcal_str += to_hex(mattr.values[0].charCodeAt(i), 1);
     vcal_str += "\n";
+    has_content = true;
   }
 
   // Sequence
   mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_SEQUENCE);
-  if (mattr && mattr.num_values > 0)
+  if (mattr && mattr.num_values > 0) {
     vcal_str += "SEQUENCE:" + mattr.values[0] + "\n";
+    has_content = true;
+  }
 
   mattr = mapi_attr_find(mattrs, MAPI_PRIMARY_SEND_ACCOUNT);
   if (mattr && mattr.num_values > 0) {
     var parts = mattr.values[0].split("\x01");
-    if (parts.length)
-      vcal_str += "ORGANIZER;CN=\"" + parts[2] + "\":mailto:" + parts[1] + "\n";
+    if (parts.length) {
+      vcal_str += "ORGANIZER;CN=\"" + mescape(parts[2]) + "\":mailto:" + mescape(parts[1]) + "\n";
+      has_content = true;
+    }
   }
   if (!mattr || mattr.values[0] == 0) {
     var parts;
@@ -1405,9 +1397,10 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     if (parts) {
       vcal_str += "ORGANIZER;PARTSTAT=ACCEPTED;ROLE=CHAIR";
       if (parts[1] && parts[1] != "")
-        vcal_str += ";CN=\"" + parts[0] + "\":mailto:" + parts[1] + "\n";
+        vcal_str += ";CN=\"" + mescape(parts[0]) + "\":mailto:" + mescape(parts[1]) + "\n";
       else
-        vcal_str += ":" + parts[0] + "\n";
+        vcal_str += ":" + mescape(parts[0]) + "\n";
+      has_content = true;
     }
   }
 
@@ -1415,31 +1408,44 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
   mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_REQUIRED_ATTENDEES);
   if (!mattr || mattr.values[0] == 0)
     mattr = mapi_attr_find(mattrs, MAPI_MEETING_REQUIRED_ATTENDEES);
-  if (mattr && mattr.num_values > 0)
-    vcal_str += tnef_pack_appt_attendees_ics(pkg, mattr.values[0], "REQ-PARTICIPANT");
+  if (mattr && mattr.num_values > 0) {
+    var required_attendees = tnef_pack_appt_attendees_ics(pkg, mattr.values[0], "REQ-PARTICIPANT");
+    if (required_attendees) {
+      vcal_str += required_attendees;
+      has_content = true;
+    }
+  }
 
   // Optional attendees
   mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_OPTIONAL_ATTENDEES);
   if (!mattr || mattr.values[0] == 0)
     mattr = mapi_attr_find(mattrs, MAPI_MEETING_OPTIONAL_ATTENDEES);
   if (mattr && mattr.num_values > 0) {
-    vcal_str += tnef_pack_appt_attendees_ics(pkg, mattr.values[0], "OPT-PARTICIPANT");
+    var optional_attendees = tnef_pack_appt_attendees_ics(pkg, mattr.values[0], "OPT-PARTICIPANT");
+    if (optional_attendees) {
+      vcal_str += optional_attendees;
+      has_content = true;
+    }
   }
 
   mattr = mapi_attr_find(mattrs, MAPI_CONVERSATION_TOPIC);
-  if (mattr)
-    vcal_str += "SUMMARY:" + mattr.values[0] + "\n";
+  if (mattr) {
+    vcal_str += "SUMMARY:" + mescape(mattr.values[0]) + "\n";
+    has_content = true;
+  }
 
   mattr = mapi_attr_find(mattrs, MAPI_RTF_COMPRESSED);
   if (mattr) {
     var rtf_data = rtf_data_parse(mattr.values[0], mattr.values[0].length);
     vcal_str += "DESCRIPTION:" + rtf_to_escaped_text(rtf_data);
+    has_content = true;
   }
 
   // Location
   mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_LOCATION);
   if (mattr) {
     vcal_str += "LOCATION:" + mescape(mattr.values[0]) + "\n";
+    has_content = true;
   }
 
   var all_day = false;
@@ -1459,6 +1465,7 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
       vcal_str += "DTSTART;VALUE=DATE:" + ical_date_only_string(dt) + "\n";
     else
       vcal_str += "DTSTART:" + ical_date_string(dt) + "\n";
+    has_content = true;
   }
 
   // Date End
@@ -1473,6 +1480,7 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
       vcal_str += "DTEND;VALUE=DATE:" + ical_date_only_string(dt) + "\n";
     else
       vcal_str += "DTEND:" + ical_date_string(dt) + "\n";
+    has_content = true;
   }
 
   // Date Stamp
@@ -1480,6 +1488,7 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
   if (mattr && mattr.num_values) {
     var dt = mattr.values[0];
     vcal_str += "CREATED:" + ical_date_string(dt) + "\n";
+    has_content = true;
   }
 
   // Class
@@ -1556,14 +1565,19 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     }
 
     vcal_str += "\n";
+    has_content = true;
+  }
+
+  if (!has_content) {
+    tnef_log_msg("TNEF: Calendar file is empty, Skipping", 6);
+    return;
   }
 
   // Wrap it up
   vcal_str += "END:VEVENT\n";
   vcal_str += "END:VCALENDAR\n";
 
-  if (vcal_str)
-    tnef_pack_handle_body_part(pkg, vcal_str, vcal_str.length, "text/calendar", listener);
+  tnef_pack_handle_body_part(pkg, vcal_str, vcal_str.length, "text/calendar", listener);
 }
 
 // The entry point into this module. This parses an entire TNEF file.
