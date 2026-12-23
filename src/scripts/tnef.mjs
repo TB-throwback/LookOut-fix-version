@@ -124,7 +124,7 @@ function tnef_attr_name_to_string(attr_name) {
 
 function assert(condition) {
   if (!condition)
-    tnef_log_msg("Assertion failed in " + assert.caller.name + "( )", 5);
+    tnef_log_msg("Assertion failed", 5);
 }
 
 function tnef_log_msg(msg, level) {
@@ -224,73 +224,25 @@ function to_hex(x, len) {
 }
 
 
+function GETFLOATBYTES(p, i, length) {
+  var bytes = new Uint8Array(length);
+  for (var j = 0; j < length; j++) {
+    bytes[j] = typeof (p) == "string" ? p.charCodeAt(i + j) & 0xff : p[i + j] & 0xff;
+  }
+  return bytes;
+}
+
 function GETFLT32(p, i) {
-  // struct IEEE754FloatMPN { uint mantissa : 23; uint biased_exponent : 8; guint sign : 1; };
   if (arguments.length < 2)
     i = 0;
-
-  var bin = typeof (p) == "string" ? [p.charCodeAt(i), p.charCodeAt(i + 1),
-  p.charCodeAt(i + 2), p.charCodeAt(i + 3)] : p.slice(i, i + 4);
-  var precision_bits = 23, bias = 127; // IEEE754 Float
-  var signal = 0x80 & bin[3], exponent = ((0xEF & bin[3]) << 1) + ((0x80 & bin[2]) >> 7);
-  var significand = 0, divisor = 0.5, byte_idx = 2, start_bit, mask;
-
-  do {
-    start_bit = precision_bits % 8 || 8;
-    mask = 1 << start_bit;
-    while (mask >>= 1) {
-      if ((bin[byte_idx] & mask) != 0)
-        significand += divisor;
-      divisor *= 0.5;
-    }
-    precision_bits -= start_bit;
-    byte_idx--;
-  } while (precision_bits);
-
-  if (exponent == 255) // IEEE754 Float ((bias << 1) + 1)
-    return (significand ? NaN : signal ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY);
-  else if (exponent && significand)
-    return ((1 + signal * -2) * Math.pow(2, exponent - 127) * (1 + significand));
-  else if (!exponent && significand)
-    return ((1 + signal * -2) * Math.pow(2, -126) * significand);
-  else
-    return (0);
+  return new DataView(GETFLOATBYTES(p, i, 4).buffer).getFloat32(0, true);
 }
 
 
 function GETDBL64(p, i) {
-  // strut IEEE754DoubleMPN { uint mantissa_low : 32; uint mantissa_high : 20; uint biased_exponent : 11; uint sign : 1; };
   if (arguments.length < 2)
     i = 0;
-
-  var bin = typeof (p) == "string" ? [p.charCodeAt(i), p.charCodeAt(i + 1),
-  p.charCodeAt(i + 2), p.charCodeAt(i + 3),
-  p.charCodeAt(i + 4), p.charCodeAt(i + 5),
-  p.charCodeAt(i + 6), p.charCodeAt(i + 7)] : p.slice(i, i + 8);
-  var precision_bits = 52, bias = 1023; // IEEE754 Double
-  var signal = 0x80 & bin[7], exponent = ((0xEF & bin[7]) << 4) + ((0xF0 & bin[6]) >> 4);
-  var significand = 0, divisor = 0.5, byte_idx = 6, start_bit, mask;
-
-  do {
-    start_bit = precision_bits % 8 || 8;
-    mask = 1 << start_bit;
-    while (mask >>= 1) {
-      if ((bin[byte_idx] & mask) != 0)
-        significand += divisor;
-      divisor *= 0.5;
-    }
-    precision_bits -= start_bit;
-    byte_idx--;
-  } while (precision_bits);
-
-  if (exponent == 2047) // IEEE754 Double ((bias << 1) + 1)
-    return (significand ? NaN : signal ? Number.NEGATIVE_INFINITY : Number.POSITIVE_INFINITY);
-  else if (exponent && significand)
-    return ((1 + signal * -2) * Math.pow(2, exponent - 1023) * (1 + significand));
-  else if (!exponent && significand)
-    return ((1 + signal * -2) * Math.pow(2, -1022) * significand);
-  else
-    return (0);
+  return new DataView(GETFLOATBYTES(p, i, 8).buffer).getFloat64(0, true);
 }
 
 
@@ -439,7 +391,7 @@ function tnef_file_add_mapi_attrs(file, files, pkg, attrs) {
     if (attrs[i].num_values) {
       switch (attrs[i].name) {
         case MAPI_ATTACH_LONG_FILENAME:
-          file.name = tnef_file_munge_fname(attrs[i].values[0], files, pkg.code_page);
+          file.name = tnef_file_munge_fname(attrs[i].values[0], files, null);
           break;
 
         case MAPI_ATTACH_DATA_OBJ:
@@ -466,7 +418,7 @@ function tnef_file_add_attr(file, files, attr, pkg, listener) {
   // we only care about some things... we will skip most attributes
   switch (attr.name) {
     case TNEF_ATTR_ATTACH_MODIFY_DATE:
-      file.dt = tnef_attr_parse_date(attr);
+      file.date = tnef_attr_parse_date(attr);
       break;
 
     case TNEF_ATTR_ATTACHMENT:
@@ -498,7 +450,7 @@ function tnef_file_add_attr(file, files, attr, pkg, listener) {
 
 function tnef_date_parse(buf) {
   // yr, mo, da, hr, mi, se
-  return (new Date(GETINT16(buf, 0), GETINT16(buf, 2), GETINT16(buf, 4),
+  return (new Date(GETINT16(buf, 0), GETINT16(buf, 2) - 1, GETINT16(buf, 4),
     GETINT16(buf, 6), GETINT16(buf, 8), GETINT16(buf, 10)));
 }
 
@@ -641,7 +593,7 @@ GUID.prototype = {
   data1: 0,
   data2: 0,
   data3: 0,
-  data4: Array(8)
+  data4: null
 }
 
 function MAPIAttr() {
@@ -664,6 +616,7 @@ function pad_to_4byte(x) {
 
 function guid_parse_buf(buf, idx) {
   var guid = new GUID();
+  guid.data4 = Array(8);
 
   assert(buf);
 
@@ -671,16 +624,32 @@ function guid_parse_buf(buf, idx) {
   guid.data2 = GETINT16(buf, idx + 4);
   guid.data3 = GETINT16(buf, idx + 6);
   for (var i = 0; i < 8; i++)
-    guid.data4[i] = buf[idx + 8 + i];
+    guid.data4[i] = typeof (buf) == "string" ? buf.charCodeAt(idx + 8 + i) : buf[idx + 8 + i];
 
   return (guid);
 }
 
 // parses out the MAPI attibutes hidden in the character buffer
-function mapi_attr_read(buf, len) {
+export function mapi_attr_read(buf, len) {
   var idx = 0;
   var i = 0;
+  var buflen = buf ? buf.length : 0;
+
+  if (buflen < 4) {
+    tnef_log_msg("TNEF: MAPI data is too short", 5);
+    return (null);
+  }
+
   var num_properties = GETINT32(buf, idx);
+
+  // Reject counts that cannot possibly fit in the available buffer before
+  // allocating arrays or looping from the untrusted value. Each property
+  // needs at least a 2 byte type and a 2 byte name.
+  if (!(num_properties <= Math.floor(buflen / 4))) {
+    tnef_log_msg("TNEF: MAPI property count " + num_properties + " exceeds available data", 5);
+    return (null);
+  }
+
   var mattrs = Array(num_properties + 1);
 
   idx += 4;
@@ -705,6 +674,11 @@ function mapi_attr_read(buf, len) {
 
       mattrs[i].num_names = GETINT32(buf, idx);
       idx += 4;
+      // Each named property needs at least a 4 byte length prefix.
+      if (!(mattrs[i].num_names <= Math.floor((buflen - idx) / 4))) {
+        tnef_log_msg("TNEF: MAPI name count " + mattrs[i].num_names + " exceeds available data", 5);
+        return (null);
+      }
       if (mattrs[i].num_names > 0) {
         // FIXME: do something useful here!
         var i2 = 0;
@@ -788,6 +762,11 @@ function mapi_attr_read(buf, len) {
       case MAPI_UNSPECIFIED:
         mattrs[i].num_values = GETINT32(buf, idx);
         idx += 4;
+        // Each value needs at least a 4 byte length prefix.
+        if (!(mattrs[i].num_values <= Math.floor((buflen - idx) / 4))) {
+          tnef_log_msg("TNEF: MAPI value count " + mattrs[i].num_values + " exceeds available data", 5);
+          return (null);
+        }
         mattrs[i].values = new Array(mattrs[i].num_values);
         for (var val_idx = 0; val_idx < mattrs[i].num_values; val_idx++) {
           var val_len = GETINT32(buf, idx);
@@ -834,6 +813,7 @@ function mapi_attr_find(mattrs, name_id) {
 
 var rtf_uncompressed_magic = 0x414c454d;
 var rtf_compressed_magic = 0x75465a4c;
+var MAX_RTF_OUTPUT = 16 * 1024 * 1024;
 var rtf_prebuf = String("{\\rtf1\\ansi\\mac\\deff0\\deftab720{\\fonttbl;}{\\f0\\fnil \\froman \\fswiss \\fmodern \\fscript \\fdecor MS Sans SerifSymbolArialTimes New RomanCourier{\\colortbl\\red0\\green0\\blue0\r\n\\par \\pard\\plain\\f0\\fs20\\b\\i\\u\\tab\\tx");
 
 
@@ -855,66 +835,82 @@ function is_rtf_data(data) {
   return 0;
 }
 
+function rtf_output_to_string(output) {
+  var result = "";
+  for (var start = 0; start < output.length; start += 8192)
+    result += String.fromCharCode.apply(null, output.slice(start, start + 8192));
+  return result;
+}
+
 function decompress_rtf_data(src, len) {
-  const rtf_prebuf_len = rtf_prebuf.length;
-  var numin = 0;
-  var numout = 0;
-  var flag_count = 0;
-  var flags = 0;
-  var dest = new String(""); // size is rtf_prebuf_len + len;
+  const dictionary = new Uint8Array(4096);
+  const output = [];
+  var srcPos = 0;
+  var writePos = 0;
 
-  dest += rtf_prebuf;
+  // Never expand beyond the caller's limit, regardless of declared sizes.
+  if (!(len <= MAX_RTF_OUTPUT))
+    return null;
 
-  numout = rtf_prebuf_len;
-  while (numout < len + rtf_prebuf_len) {
-    // each flag byte flags 8 literals/references, 1 per bit
-    flags = ((flag_count++ % 8) == 0) ? src.charCodeAt(numin++) : (flags >> 1);
-    if ((flags & 1) == 1) {	// 1 == reference
-      var offset = src.charCodeAt(numin);
-      var length = src.charCodeAt(numin + 1);
-      numin += 2;
+  for (var i = 0; i < rtf_prebuf.length; i++)
+    dictionary[writePos++] = rtf_prebuf.charCodeAt(i);
 
-      // offset relative to block start
-      offset = (offset << 4) | (length >> 4);
-
-      // number of bytes to copy
-      length = (length & 0xF) + 2;
-
-      /* decompression buffer is supposed to wrap around back to
-       * the beginning when the end is reached.  we save the
-       * need for this by pointing straight into the data
-       * buffer, and simulating this behaviour by modifying the
-       * pointers appropriately */
-      offset = (numout & 0xfffff000) + offset;
-      if (offset >= numout)
-        offset -= 4096; // from previous block
-
-      var end = offset + length;
-      while (offset < end) {
-        dest += dest.charAt(offset);
-        offset++;
-      }
-    } else {		// 0 == literal
-      if (numin < src.length)
-        dest += src.charAt(numin++);
-      else
-        dest += " ";
+  while (output.length < len) {
+    if (srcPos >= src.length) {
+      tnef_log_msg("RTF buffer overrun, input file may be corrupted", 5);
+      break;
     }
-    numout = dest.length;
+
+    var flags = src.charCodeAt(srcPos++);
+    for (var bit = 0; bit < 8 && output.length < len; bit++) {
+      if ((flags & (1 << bit)) != 0) { // reference
+        if (srcPos + 1 >= src.length) {
+          tnef_log_msg("RTF buffer overrun, input file may be corrupted", 5);
+          return null;
+        }
+
+        var offset = (src.charCodeAt(srcPos++) << 4) | (src.charCodeAt(srcPos) >> 4);
+        var length = (src.charCodeAt(srcPos++) & 0x0f) + 2;
+
+        if (offset == writePos)
+          return rtf_output_to_string(output);
+
+        for (var j = 0; j < length && output.length < len; j++) {
+          var c = dictionary[offset];
+          output.push(c);
+          dictionary[writePos] = c;
+          offset = (offset + 1) & 0xfff;
+          writePos = (writePos + 1) & 0xfff;
+        }
+      } else { // literal
+        if (srcPos >= src.length) {
+          tnef_log_msg("RTF buffer overrun, input file may be corrupted", 5);
+          return null;
+        }
+
+        var c = src.charCodeAt(srcPos++);
+        output.push(c);
+        dictionary[writePos] = c;
+        writePos = (writePos + 1) & 0xfff;
+      }
+    }
   }
 
-  return (dest.slice(rtf_prebuf_len));
+  return rtf_output_to_string(output);
 }
 
 
-function rtf_data_parse(data, len) {
+export function rtf_data_parse(data, len) {
   var out_data = null;
-  var out_len = 0;
   var compr_size = 0;
   var uncompr_size = 0;
   var magic;
-  var checksum;
   var idx = 0;
+
+  if (len < 16 || data.length < len) {
+    tnef_log_msg("RTF data is too short", 5);
+    return null;
+  }
 
   compr_size = GETINT32(data, idx);
   idx += 4;
@@ -922,21 +918,28 @@ function rtf_data_parse(data, len) {
   idx += 4;
   magic = GETINT32(data, idx);
   idx += 4;
-  checksum = GETINT32(data, idx);
+  GETINT32(data, idx); // checksum
   idx += 4;
 
-  // sanity check
-  assert(compr_size + 4 == len);
   if (compr_size + 4 != len) {
     tnef_log_msg("size does not match: got " + (compr_size + 4) + ", expected: " + len, 5);
     return null;
   }
-  out_len = uncompr_size;
 
-  if (magic == rtf_uncompressed_magic) // uncompressed rtf stream
-    out_data = data.slice(4, 4 + uncompr_size - 1);
-  else if (magic == rtf_compressed_magic) // compressed rtf stream
-    out_data = decompress_rtf_data(data.slice(idx, idx + compr_size - 1), uncompr_size);
+  if (!(uncompr_size <= MAX_RTF_OUTPUT)) {
+    tnef_log_msg("RTF: declared output size " + uncompr_size + " exceeds limit", 5);
+    return null;
+  }
+
+  if (magic == rtf_uncompressed_magic) { // uncompressed rtf stream
+    if (uncompr_size != len - idx)
+      return null;
+    out_data = data.slice(idx, idx + uncompr_size);
+  } else if (magic == rtf_compressed_magic) { // compressed rtf stream
+    out_data = decompress_rtf_data(data.slice(idx, len), uncompr_size);
+    if (out_data != null && out_data.length != uncompr_size)
+      return null;
+  }
 
   return (out_data);
 }
@@ -972,18 +975,8 @@ function rtf_to_escaped_text(rtf_data) {
       if (index == target)
         tnef_log_msg("found target block_depth = " + block_depth + ", in_escape = " + in_escape, 7);
       if (block_depth == 1 && !in_escape) {
-        if (cur_char == '\n') {
-          text += "\\n";
-        } else if (cur_char == '\r') {
-          // intentionally empty
-        } else if (cur_char == ';') {
-          text += "\\;";
-        } else if (cur_char == ',') {
-          text += "\\,";
-        } else if (cur_char == '\\') {
-          text += "\\";
-        } else {
-          text += cur_char;
+        if (cur_char != '\r') {
+          text += mescape(cur_char);
         }
       }
     }
@@ -1190,6 +1183,17 @@ function tnef_pack_handle_rtf_data(pkg, mattr, listener) {
 }
 
 
+function format_guid(guid) {
+  var data4 = "";
+  for (var i = 0; i < guid.data4.length; i++)
+    data4 += to_hex(guid.data4[i], 1);
+
+  return to_hex(guid.data1, 4) + "-" +
+    to_hex(guid.data2, 2) + "-" +
+    to_hex(guid.data3, 2) + "-" +
+    data4.slice(0, 4) + "-" + data4.slice(4);
+}
+
 function tnef_pack_handle_mapi_attrs(pkg, mattrs, listener) {
   var data = "";
   var i = 0;
@@ -1200,15 +1204,12 @@ function tnef_pack_handle_mapi_attrs(pkg, mattrs, listener) {
   for (i = 0; i < mattrs.length && mattrs[i]; i++) {
     data += mattr_name_to_string(mattrs[i].name, pkg.msg_class) +
       ": type=" + mattr_type_to_string(mattrs[i].type) + ";";
-    if (mattrs[i].values) {
+    if (mattrs[i].type == MAPI_NULL) {
+      data += " value=null";
+    } else if (mattrs[i].values) {
       switch (mattrs[i].type) {
-        case MAPI_NULL:
-          data += " value=null";
-          break;
         case MAPI_CLSID:
-          data += " value=" + to_hex(mattrs[i].values[0].data1) + "-" +
-            to_hex(mattrs[i].values[0].data2) + "-" + to_hex(mattrs[i].values[0].data3) + "-" +
-            to_hex(mattrs[i].values[0].data4);
+          data += " value=" + format_guid(mattrs[i].values[0]);
           break;
         case MAPI_INT64:
           data += " value=" + to_hex(mattrs[i].values[0], 8);
@@ -1236,65 +1237,61 @@ function tnef_pack_handle_mapi_attrs(pkg, mattrs, listener) {
 }
 
 function mescape(str) {
-  var i = 0;
-  var newstr;
-
-  newstr = str.replace("\n", "\\n");
-  newstr = newstr.replace("\t", "\\t");
-  newstr = newstr.replace(",", "\\,");
-  newstr = newstr.replace("\"", "\\\"");
-
-  return (newstr);
+  return ("" + str)
+    .replace(/\\/g, "\\\\")
+    .replace(/\r\n|\r|\n/g, "\\n")
+    .replace(/\t/g, "\\t")
+    .replace(/,/g, "\\,")
+    .replace(/;/g, "\\;")
+    .replace(/"/g, "\\\"");
 }
 
 function tnef_pack_handle_contact_data(pkg, mattrs, listener) {
   var vcal_str = "";
   var mattr = null;
+  var has_fn = false;
 
   mattr = mapi_attr_find(mattrs, MAPI_SENDER_SEARCH_KEY);
   if (!mattr || mattr.values[0] == 0)
     mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_ORGANIZER_ALIAS);
   if (mattr && mattr.num_values > 0) {
-    var i = mattr.values[0].indexOf(":");
-    if (i < 0)
-      i = 0;
-    else
-      i++;
-    if (mescape(mattr.values[0]).length > 1)
+    if (("" + mattr.values[0]).trim() != "") {
       vcal_str += "FN:" + mescape(mattr.values[0]) + "\n";
+      has_fn = true;
+    }
   }
   mattr = mapi_attr_find(mattrs, MAPI_COMPANY_NAME);
   if (mattr && mattr.num_values > 0) {
-    vcal_str += "ORG:" + mattr.values[0] + "\n";
+    vcal_str += "ORG:" + mescape(mattr.values[0]) + "\n";
   }
   mattr = mapi_attr_find(mattrs, MAPI_TITLE);
   if (mattr && mattr.num_values > 0) {
-    vcal_str += "TITLE:" + mattr.values[0] + "\n";
+    vcal_str += "TITLE:" + mescape(mattr.values[0]) + "\n";
   }
 
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_BUSINESS_PHONE);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=work,voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=work,voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_HOME_PHONE);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=home,voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=home,voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_PRIMARY_PHONE);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=pref,voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=pref,voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_BUSINESS_PHONE_2);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=work,voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=work,voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_OTHER_PHONE);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_MOBILE_PHONE);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=cell,voice:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=cell,voice:" + mescape(mattr.values[0]) + "\n";
   mattr = mapi_attr_find(mattrs, MAPI_CONTACT_BUSINESS_FAX);
   if (mattr && mattr.num_values > 0)
-    vcal_str += "TEL;TYPE=work,fax:" + mattr.values[0] + "\n";
+    vcal_str += "TEL;TYPE=work,fax:" + mescape(mattr.values[0]) + "\n";
 
-  if (vcal_str) {
+  if (has_fn) {
     vcal_str = "VERSION:2.1\n" + vcal_str;
     vcal_str = "PRODID:-//Mozilla//Mozilla Mail//EN\n" + vcal_str;
     vcal_str = "BEGIN:VCARD\n" + vcal_str;
@@ -1321,22 +1318,22 @@ function ical_date_string(dt) {
 }
 
 
+function ical_date_only_string(dt) {
+  return ("" + dt.getUTCFullYear() + ntoa_pad(dt.getUTCMonth() + 1, 2) +
+    ntoa_pad(dt.getUTCDate(), 2));
+}
+
+
 function ical_day_list_from_bitset(bits) {
-  var vcal_str = "";
-  if (bits & 0x01) vcal_str += "SU";
-  if (bits > 0x01) vcal_str += ",";
-  if (bits & 0x02) vcal_str += "MO";
-  if (bits > 0x03) vcal_str += ",";
-  if (bits & 0x04) vcal_str += "TU";
-  if (bits > 0x07) vcal_str += ",";
-  if (bits & 0x08) vcal_str += "WE";
-  if (bits > 0x0F) vcal_str += ",";
-  if (bits & 0x10) vcal_str += "TH";
-  if (bits > 0x1F) vcal_str += ",";
-  if (bits & 0x20) vcal_str += "FR";
-  if (bits > 0x3F) vcal_str += ",";
-  if (bits & 0x40) vcal_str += "SA";
-  return (vcal_str);
+  var days = [];
+  if (bits & 0x01) days.push("SU");
+  if (bits & 0x02) days.push("MO");
+  if (bits & 0x04) days.push("TU");
+  if (bits & 0x08) days.push("WE");
+  if (bits & 0x10) days.push("TH");
+  if (bits & 0x20) days.push("FR");
+  if (bits & 0x40) days.push("SA");
+  return days.join(",");
 }
 
 
@@ -1360,9 +1357,9 @@ function tnef_pack_appt_attendees_ics(pkg, liststr, role) {
     if (parts_test) {
       vcal_str += "ATTENDEE;PARTSTAT=NEEDS-ACTION;ROLE=" + role + ";RSVP=TRUE";
       if (parts.length > 1 && parts[1] && parts[1] != "") {
-        vcal_str += ";CN=\"" + parts[0] + "\":mailto:\"" + parts[1] + "\"\n";
+        vcal_str += ";CN=\"" + mescape(parts[0]) + "\":mailto:\"" + mescape(parts[1]) + "\"\n";
       } else {
-        vcal_str += ":" + parts[0] + "\n";
+        vcal_str += ":" + mescape(parts[0]) + "\n";
       }
     }
   }
@@ -1374,6 +1371,7 @@ function tnef_pack_appt_attendees_ics(pkg, liststr, role) {
 function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
   var vcal_str = "BEGIN:VCALENDAR\n";
   var mattr = null;
+  var has_content = false;
   var is_meeting = pkg.msg_class.indexOf(".Meeting.") >= 0;
 
   if (pkg.msg_class && (pkg.msg_class.indexOf(".MtgCncl") >= 0 ||
@@ -1398,18 +1396,23 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     for (i = 0; i < mattr.values[0].length; i++)
       vcal_str += to_hex(mattr.values[0].charCodeAt(i), 1);
     vcal_str += "\n";
+    has_content = true;
   }
 
   // Sequence
   mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_SEQUENCE);
-  if (mattr && mattr.num_values > 0)
+  if (mattr && mattr.num_values > 0) {
     vcal_str += "SEQUENCE:" + mattr.values[0] + "\n";
+    has_content = true;
+  }
 
   mattr = mapi_attr_find(mattrs, MAPI_PRIMARY_SEND_ACCOUNT);
   if (mattr && mattr.num_values > 0) {
     var parts = mattr.values[0].split("\x01");
-    if (parts.length)
-      vcal_str += "ORGANIZER;CN=\"" + parts[2] + "\":mailto:" + parts[1] + "\n";
+    if (parts.length) {
+      vcal_str += "ORGANIZER;CN=\"" + mescape(parts[2]) + "\":mailto:" + mescape(parts[1]) + "\n";
+      has_content = true;
+    }
   }
   if (!mattr || mattr.values[0] == 0) {
     var parts;
@@ -1430,9 +1433,10 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     if (parts) {
       vcal_str += "ORGANIZER;PARTSTAT=ACCEPTED;ROLE=CHAIR";
       if (parts[1] && parts[1] != "")
-        vcal_str += ";CN=\"" + parts[0] + "\":mailto:" + parts[1] + "\n";
+        vcal_str += ";CN=\"" + mescape(parts[0]) + "\":mailto:" + mescape(parts[1]) + "\n";
       else
-        vcal_str += ":" + parts[0] + "\n";
+        vcal_str += ":" + mescape(parts[0]) + "\n";
+      has_content = true;
     }
   }
 
@@ -1440,32 +1444,50 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
   mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_REQUIRED_ATTENDEES);
   if (!mattr || mattr.values[0] == 0)
     mattr = mapi_attr_find(mattrs, MAPI_MEETING_REQUIRED_ATTENDEES);
-  if (mattr && mattr.num_values > 0)
-    vcal_str += tnef_pack_appt_attendees_ics(pkg, mattr.values[0], "REQ-PARTICIPANT");
+  if (mattr && mattr.num_values > 0) {
+    var required_attendees = tnef_pack_appt_attendees_ics(pkg, mattr.values[0], "REQ-PARTICIPANT");
+    if (required_attendees) {
+      vcal_str += required_attendees;
+      has_content = true;
+    }
+  }
 
   // Optional attendees
   mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_OPTIONAL_ATTENDEES);
   if (!mattr || mattr.values[0] == 0)
     mattr = mapi_attr_find(mattrs, MAPI_MEETING_OPTIONAL_ATTENDEES);
   if (mattr && mattr.num_values > 0) {
-    vcal_str += tnef_pack_appt_attendees_ics(pkg, mattr.values[0], "OPT-PARTICIPANT");
+    var optional_attendees = tnef_pack_appt_attendees_ics(pkg, mattr.values[0], "OPT-PARTICIPANT");
+    if (optional_attendees) {
+      vcal_str += optional_attendees;
+      has_content = true;
+    }
   }
 
   mattr = mapi_attr_find(mattrs, MAPI_CONVERSATION_TOPIC);
-  if (mattr)
-    vcal_str += "SUMMARY:" + mattr.values[0] + "\n";
+  if (mattr) {
+    vcal_str += "SUMMARY:" + mescape(mattr.values[0]) + "\n";
+    has_content = true;
+  }
 
   mattr = mapi_attr_find(mattrs, MAPI_RTF_COMPRESSED);
   if (mattr) {
     var rtf_data = rtf_data_parse(mattr.values[0], mattr.values[0].length);
     vcal_str += "DESCRIPTION:" + rtf_to_escaped_text(rtf_data);
+    has_content = true;
   }
 
   // Location
   mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_LOCATION);
   if (mattr) {
     vcal_str += "LOCATION:" + mescape(mattr.values[0]) + "\n";
+    has_content = true;
   }
+
+  var all_day = false;
+  mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_ALL_DAY);
+  if (mattr && mattr.num_values > 0)
+    all_day = mattr.values[0] != 0;
 
   // Date Start
   mattr = mapi_attr_find(mattrs, MAPI_START_DATE);
@@ -1475,7 +1497,11 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_START_DATE);
   if (mattr && mattr.num_values) {
     var dt = mattr.values[0];
-    vcal_str += "DTSTART:" + ical_date_string(dt) + "\n";
+    if (all_day)
+      vcal_str += "DTSTART;VALUE=DATE:" + ical_date_only_string(dt) + "\n";
+    else
+      vcal_str += "DTSTART:" + ical_date_string(dt) + "\n";
+    has_content = true;
   }
 
   // Date End
@@ -1486,7 +1512,11 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_END_DATE);
   if (mattr && mattr.num_values) {
     var dt = mattr.values[0];
-    vcal_str += "DTEND:" + ical_date_string(dt) + "\n";
+    if (all_day)
+      vcal_str += "DTEND;VALUE=DATE:" + ical_date_only_string(dt) + "\n";
+    else
+      vcal_str += "DTEND:" + ical_date_string(dt) + "\n";
+    has_content = true;
   }
 
   // Date Stamp
@@ -1494,6 +1524,7 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
   if (mattr && mattr.num_values) {
     var dt = mattr.values[0];
     vcal_str += "CREATED:" + ical_date_string(dt) + "\n";
+    has_content = true;
   }
 
   // Class
@@ -1515,7 +1546,7 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
   const MAPI_APPT_RECUR_PATT_HJ_MONTH_NTH = 0x000B;
   const MAPI_APPT_RECUR_PATT_HJ_MONTH_END = 0x000C;
   const MAPI_APPT_RECUR_END_AFTER_DATE = 0x00002021;
-  const MAPI_APPT_RECUR_END_AFTER_OCCURS = 0x00002021;
+  const MAPI_APPT_RECUR_END_AFTER_OCCURS = 0x00002022;
   const MAPI_APPT_RECUR_END_NEVER = 0x00002023;
   const MAPI_APPT_RECUR_END_NEVER_EVER = 0xFFFFFFFF;
 
@@ -1543,7 +1574,7 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     vcal_str += "RRULE:";
     switch (recur_freq) {
       case MAPI_APPT_RECUR_FREQ_DAILY: vcal_str += "FREQ=DAILY"; break;
-      case MAPI_APPT_RECUR_FREQ_WEEKLY: vcal_str += "FREQ=WEEKLY;"; break;
+      case MAPI_APPT_RECUR_FREQ_WEEKLY: vcal_str += "FREQ=WEEKLY"; break;
       case MAPI_APPT_RECUR_FREQ_MONTHLY: vcal_str += "FREQ=MONTHLY"; break;
       case MAPI_APPT_RECUR_FREQ_YEARLY: vcal_str += "FREQ=YEARLY"; break;
     }
@@ -1570,14 +1601,19 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     }
 
     vcal_str += "\n";
+    has_content = true;
+  }
+
+  if (!has_content) {
+    tnef_log_msg("TNEF: Calendar file is empty, Skipping", 6);
+    return;
   }
 
   // Wrap it up
   vcal_str += "END:VEVENT\n";
   vcal_str += "END:VCALENDAR\n";
 
-  if (vcal_str)
-    tnef_pack_handle_body_part(pkg, vcal_str, vcal_str.length, "text/calendar", listener);
+  tnef_pack_handle_body_part(pkg, vcal_str, vcal_str.length, "text/calendar", listener);
 }
 
 // The entry point into this module. This parses an entire TNEF file.
@@ -1617,10 +1653,17 @@ export function tnef_parse(instrm, msg_header, listener, _prefs) {
     }
     // This signals the beginning of a file
     if (pkg.cur_attr.name == TNEF_ATTR_ATTACH_REND_DATA) {
-      if (pkg.cur_file)
+      if (pkg.cur_file) {
         tnef_file_notify(pkg.cur_file, listener, true);
-      else
+        // Record the completed attachment's name only once the next attachment
+        // starts. Pushing after every attribute lets an attachment collide with
+        // its own interim name (AttachTitle vs the later AttachLongFilename
+        // property) and append a spurious suffix such as "image001.png0".
+        if (pkg.cur_file.name && pkg.cur_file.len > 0)
+          pkg.files.push(pkg.cur_file.name);
+      } else {
         tnef_log_msg("starting file sub-attachment", 7);
+      }
       pkg.cur_file = new TnefFile(pkg);
     }
     // Add the data to our lists.
@@ -1682,10 +1725,6 @@ export function tnef_parse(instrm, msg_header, listener, _prefs) {
         if (!pkg.cur_file)
           pkg.cur_file = new TnefFile(pkg);
         tnef_file_add_attr(pkg.cur_file, pkg.files, pkg.cur_attr, pkg, listener);
-
-        // remember attachment file name to avoid collisions
-        if (pkg.cur_file.name && pkg.cur_file.len > 0)
-          pkg.files.push(pkg.cur_file.name);
         break;
       default:
         tnef_log_msg("Invalid lvl type on attribute: " + pkg.cur_attr.lvl_type, 5);

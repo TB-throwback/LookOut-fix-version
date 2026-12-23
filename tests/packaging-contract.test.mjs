@@ -1,3 +1,22 @@
+/**
+ * Packaging contract test (scenario P01).
+ *
+ * Builds the real XPI with the shared build helper (scripts/build-xpi.mjs) into
+ * a temporary directory, then asserts the archive layout:
+ *   - manifest.json is at the archive root (the build flattens src/),
+ *   - every path the manifest declares is actually present,
+ *   - the archive exactly matches the allow-list from listPackagedFiles(),
+ *   - test/dev-only files (tests/, agents/, node_modules/, package.json, ...)
+ *     are excluded.
+ *
+ * Using the shared helper keeps the test, the build script, and CI from
+ * maintaining three copies of the file list. Requires the `fflate` dev
+ * dependency to unzip the result.
+ *
+ * Run just this file:
+ *   node --test --test-concurrency=1 tests/packaging-contract.test.mjs
+ */
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";

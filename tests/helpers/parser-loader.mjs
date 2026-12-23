@@ -1,3 +1,30 @@
+/**
+ * Loads the production TNEF parser into the Node test process.
+ *
+ * Production wiring (background.html) evaluates `mapi_props.js` as a classic
+ * script first, so its `MAPI_*` constants become globals, and then runs
+ * `tnef.mjs`, which expects those globals to already exist. This loader mirrors
+ * that exact order with `vm.runInThisContext()`, then dynamically imports
+ * `tnef.mjs`. Always call `loadParser()` before touching parser internals.
+ *
+ * `lookout.mjs` (the stream / `File` wrapper) is imported after the parser;
+ * Node 24 provides the global `File` it relies on.
+ *
+ * Exports:
+ *   - loadParser()   -> the `tnef.mjs` module namespace (tnef_parse,
+ *                       mapi_attr_read, rtf_data_parse, ...)
+ *   - loadWrapper()  -> the `lookout.mjs` module namespace
+ *                       (PseudoInputStream, TnefExtractor)
+ *   - parseTnef()    -> decoded records reported by the parser listener
+ *   - extractTnef()  -> { file, name, type, size, bytes } via TnefExtractor
+ *   - binaryToBytes() / bytesToBinary() -> string<->Uint8Array helpers, since
+ *                       the parser works on binary strings internally
+ *
+ * DEFAULT_PREFS mirrors the defaults in src/scripts/storage.mjs and is merged
+ * with per-call overrides. Note: `tnef_parse()` stores preferences in
+ * module-global state, so the suite runs with `--test-concurrency=1`.
+ */
+
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import vm from "node:vm";
@@ -15,7 +42,7 @@ const DEFAULT_PREFS = {
 
 let mapiLoaded = false;
 
-async function loadParser() {
+export async function loadParser() {
   if (!mapiLoaded) {
     const mapiPath = fileURLToPath(
       new URL("../../src/scripts/mapi_props.js", import.meta.url),
@@ -34,8 +61,12 @@ export async function loadWrapper() {
   return import("../../src/scripts/lookout.mjs");
 }
 
-function binaryToBytes(data) {
+export function binaryToBytes(data) {
   return Uint8Array.from(data, (char) => char.charCodeAt(0) & 0xff);
+}
+
+export function bytesToBinary(bytes) {
+  return Array.from(bytes, (byte) => String.fromCharCode(byte)).join("");
 }
 
 export async function parseTnef(input, prefs = {}) {
