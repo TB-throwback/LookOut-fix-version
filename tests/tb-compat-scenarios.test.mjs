@@ -36,6 +36,14 @@ for (const scenario of scenarios()) {
       scenario.parserFiles,
     );
 
+    // Optional MIME type expectations (issues #111, #96) are asserted on the
+    // parser output here and on Thunderbird's live attachments by the runner.
+    for (const [name, type] of Object.entries(scenario.expectTypes ?? {})) {
+      const record = records.find((r) => r.filename === name);
+      assert.ok(record, `parser did not produce ${name}`);
+      assert.equal(record.contentType, type, `${name} contentType`);
+    }
+
     // Junk messages are short-circuited before partitioning: nothing is
     // decoded, so only the original winmail.dat remains.
     if (scenario.junk) {

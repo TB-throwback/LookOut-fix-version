@@ -122,10 +122,15 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   await about3Pane.selectMessage(hdr);
 
   let files = [];
+  let attachments = [];
   for (let i = 0; i < 60; i++) {
     const aboutMessage = getAboutMessage();
     if (aboutMessage) {
-      files = (aboutMessage.currentAttachments || []).map((a) => a.name);
+      attachments = (aboutMessage.currentAttachments || []).map((a) => ({
+        name: a.name,
+        contentType: a.contentType,
+      }));
+      files = attachments.map((a) => a.name);
       if (expected.every((name) => files.includes(name))) {
         break;
       }
@@ -136,7 +141,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     done({ ok: false, message: "about:message window not available" });
     return;
   }
-  done({ ok: true, files });
+  done({ ok: true, files, attachments });
 })().catch((error) => done({ ok: false, message: String(error) }));
 `;
 
@@ -364,6 +369,22 @@ Options:
           `  [${scenario.name}] FAIL expected [${expected.join(", ")}]; saw [${actual.join(", ")}]`,
         );
         failures++;
+      }
+
+      // Optional per-attachment MIME type assertions (issues #111, #96).
+      for (const [name, type] of Object.entries(scenario.expectTypes ?? {})) {
+        const found = (observed.attachments ?? []).find((a) => a.name === name);
+        if (!found) {
+          console.error(
+            `  [${scenario.name}] FAIL no attachment named ${name} for type check`,
+          );
+          failures++;
+        } else if (found.contentType !== type) {
+          console.error(
+            `  [${scenario.name}] FAIL ${name} contentType expected ${type}; saw ${found.contentType}`,
+          );
+          failures++;
+        }
       }
     }
 
