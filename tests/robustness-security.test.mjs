@@ -4,10 +4,16 @@ import {
   attachmentAttributes,
   buildTnef,
   latin1,
+  LVL_MESSAGE,
+  tnefAttribute,
   textBodyAttribute,
+  TNEF_ATTR,
+  TNEF_TYPE,
 } from "./helpers/tnef-builder.mjs";
 import {
+  bytesToBinary,
   extractTnef,
+  loadParser,
   loadWrapper,
   parseTnef,
 } from "./helpers/parser-loader.mjs";
@@ -137,4 +143,43 @@ test("R03 path fragments, NUL, and control characters become safe basenames", as
     assert.notEqual(name, ".");
     assert.notEqual(name, "..");
   }
+});
+
+test("R05 oversized MAPI counts and RTF expansions are rejected", async () => {
+  const parser = await loadParser();
+
+  const hugePropertyCount = bytesToBinary([
+    0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0,
+  ]);
+  assert.equal(
+    parser.mapi_attr_read(hugePropertyCount, hugePropertyCount.length),
+    null,
+  );
+
+  const hugeValueCount = bytesToBinary([
+    0x01, 0x00, 0x00, 0x00, // num_properties = 1
+    0x1e, 0x00, // type = STRING
+    0x37, 0x00, // name = SUBJECT
+    0xff, 0xff, 0xff, 0xff, // num_values
+  ]);
+  assert.equal(
+    parser.mapi_attr_read(hugeValueCount, hugeValueCount.length),
+    null,
+  );
+
+  const oversizedRtf = bytesToBinary([
+    12, 0, 0, 0, // compressed size
+    0xff, 0xff, 0xff, 0xff, // uncompressed size
+    0x4c, 0x5a, 0x46, 0x75, // compressed RTF magic
+    0, 0, 0, 0, // checksum
+  ]);
+  assert.equal(parser.rtf_data_parse(oversizedRtf, oversizedRtf.length), null);
+
+  const bogusMapiAttribute = tnefAttribute(
+    LVL_MESSAGE,
+    TNEF_ATTR.MAPI_PROPS,
+    TNEF_TYPE.BYTE,
+    [0xff, 0xff, 0xff, 0xff, 0, 0, 0, 0],
+  );
+  assert.deepEqual(await parseTnef(buildTnef([bogusMapiAttribute])), []);
 });

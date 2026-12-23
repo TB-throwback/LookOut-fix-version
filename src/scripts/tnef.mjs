@@ -633,7 +633,23 @@ function guid_parse_buf(buf, idx) {
 export function mapi_attr_read(buf, len) {
   var idx = 0;
   var i = 0;
+  var buflen = buf ? buf.length : 0;
+
+  if (buflen < 4) {
+    tnef_log_msg("TNEF: MAPI data is too short", 5);
+    return (null);
+  }
+
   var num_properties = GETINT32(buf, idx);
+
+  // Reject counts that cannot possibly fit in the available buffer before
+  // allocating arrays or looping from the untrusted value. Each property
+  // needs at least a 2 byte type and a 2 byte name.
+  if (!(num_properties <= Math.floor(buflen / 4))) {
+    tnef_log_msg("TNEF: MAPI property count " + num_properties + " exceeds available data", 5);
+    return (null);
+  }
+
   var mattrs = Array(num_properties + 1);
 
   idx += 4;
@@ -658,6 +674,11 @@ export function mapi_attr_read(buf, len) {
 
       mattrs[i].num_names = GETINT32(buf, idx);
       idx += 4;
+      // Each named property needs at least a 4 byte length prefix.
+      if (!(mattrs[i].num_names <= Math.floor((buflen - idx) / 4))) {
+        tnef_log_msg("TNEF: MAPI name count " + mattrs[i].num_names + " exceeds available data", 5);
+        return (null);
+      }
       if (mattrs[i].num_names > 0) {
         // FIXME: do something useful here!
         var i2 = 0;
@@ -741,6 +762,11 @@ export function mapi_attr_read(buf, len) {
       case MAPI_UNSPECIFIED:
         mattrs[i].num_values = GETINT32(buf, idx);
         idx += 4;
+        // Each value needs at least a 4 byte length prefix.
+        if (!(mattrs[i].num_values <= Math.floor((buflen - idx) / 4))) {
+          tnef_log_msg("TNEF: MAPI value count " + mattrs[i].num_values + " exceeds available data", 5);
+          return (null);
+        }
         mattrs[i].values = new Array(mattrs[i].num_values);
         for (var val_idx = 0; val_idx < mattrs[i].num_values; val_idx++) {
           var val_len = GETINT32(buf, idx);
@@ -787,6 +813,7 @@ function mapi_attr_find(mattrs, name_id) {
 
 var rtf_uncompressed_magic = 0x414c454d;
 var rtf_compressed_magic = 0x75465a4c;
+var MAX_RTF_OUTPUT = 16 * 1024 * 1024;
 var rtf_prebuf = String("{\\rtf1\\ansi\\mac\\deff0\\deftab720{\\fonttbl;}{\\f0\\fnil \\froman \\fswiss \\fmodern \\fscript \\fdecor MS Sans SerifSymbolArialTimes New RomanCourier{\\colortbl\\red0\\green0\\blue0\r\n\\par \\pard\\plain\\f0\\fs20\\b\\i\\u\\tab\\tx");
 
 
@@ -820,6 +847,10 @@ function decompress_rtf_data(src, len) {
   const output = [];
   var srcPos = 0;
   var writePos = 0;
+
+  // Never expand beyond the caller's limit, regardless of declared sizes.
+  if (!(len <= MAX_RTF_OUTPUT))
+    return null;
 
   for (var i = 0; i < rtf_prebuf.length; i++)
     dictionary[writePos++] = rtf_prebuf.charCodeAt(i);
@@ -892,6 +923,11 @@ export function rtf_data_parse(data, len) {
 
   if (compr_size + 4 != len) {
     tnef_log_msg("size does not match: got " + (compr_size + 4) + ", expected: " + len, 5);
+    return null;
+  }
+
+  if (!(uncompr_size <= MAX_RTF_OUTPUT)) {
+    tnef_log_msg("RTF: declared output size " + uncompr_size + " exceeds limit", 5);
     return null;
   }
 
