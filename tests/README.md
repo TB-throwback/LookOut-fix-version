@@ -57,6 +57,9 @@ test file ──uses──▶ tests/helpers/tnef-builder.mjs   (synthetic bytes)
                            └─ imports src/scripts/tnef.mjs and src/scripts/lookout.mjs
 ```
 
+The exact byte layouts (TNEF container, MAPI properties, compressed RTF) follow
+public Microsoft specifications; see [Sources and references](#sources-and-references).
+
 ### Parser loading
 
 `src/scripts/tnef.mjs` expects the `MAPI_*` constants from
@@ -228,6 +231,63 @@ prefer building the exact bytes a case asserts over a general-purpose generator.
 
 Child-process entry point for R04. Not a test file; it is spawned by
 `robustness-fuzz.test.mjs` with a base64-encoded input.
+
+## Sources and references
+
+The byte layouts in `tests/helpers/tnef-builder.mjs` and the parser in
+`src/scripts/tnef.mjs` follow these public specifications. Prefer the Microsoft
+Open Specifications for protocol details, and use the upstream implementation
+only as a behavioural cross-check.
+
+### TNEF container and attributes
+
+- **[MS-OXTNEF] Transport Neutral Encapsulation Format (TNEF) Data Algorithm** —
+  signature (`0x223E9F78`), legacy key, `attTnefVersion` / `attOEMCodePage`, the
+  message/attachment attribute layout (level, ID, length, data, 16-bit checksum),
+  and the `attMsgProps` / `attAttachment` counted property lists.
+  <https://learn.microsoft.com/en-us/openspecs/exchange_server_protocols/ms-oxtnef/>
+  - Attributes:
+    <https://learn.microsoft.com/en-us/openspecs/exchange_server_protocols/ms-oxtnef/75945b39-b5c6-4f28-b84b-1c7c6ea1917f>
+  - Encapsulated message and attachment properties (the MAPI property encoding
+    the builder emits, including the named-property `0x8000` form):
+    <https://learn.microsoft.com/en-us/openspecs/exchange_server_protocols/ms-oxtnef/c27c89ec-7f8b-48d3-9e27-dc7600d23854>
+- **[MS-OXPROPS] Exchange Server Protocols Master Property List** — the `PidTag*`
+  property ids and the `0x8000`+ named-property range.
+  <https://learn.microsoft.com/en-us/openspecs/exchange_server_protocols/ms-oxprops/>
+
+### MAPI property types and named properties
+
+- **[MS-OXCDATA] Data Structures** — property type tags (`PtypString`,
+  `PtypBinary`, `PtypInteger64`, `PtypCLSID`, ...), GUID layout, and value
+  padding. <https://learn.microsoft.com/en-us/openspecs/exchange_server_protocols/ms-oxcdata/>
+- **About named properties used by Outlook** — `PSETID_*` namespaces and the
+  name-to-id mapping used by the appointment/contact properties.
+  <https://learn.microsoft.com/en-us/office/client-developer/outlook/mapi/about-named-properties-used-outlook>
+- **Transport-Neutral Encapsulation Format (TNEF)** (Outlook/MAPI overview) —
+  conceptual background. <https://learn.microsoft.com/en-us/office/client-developer/outlook/mapi/transport-neutral-encapsulation-format-tnef>
+
+### Compressed RTF (`PR_RTF_COMPRESSED`)
+
+- **[MS-OXRTFCP] Rich Text Format (RTF) Compression Algorithm** — the 16-byte
+  header (`COMPSIZE`, `RAWSIZE`, `COMPTYPE` = `LZFu` `0x75465A4C` / `MELA`
+  `0x414C454D`, `CRC`), the 4096-byte circular dictionary seeded with the RTF
+  prebuffer, control-byte runs, big-endian dictionary references, and the
+  un-inverted CRC-32.
+  <https://learn.microsoft.com/en-us/openspecs/exchange_server_protocols/ms-oxrtfcp/>
+  - Header ABNF:
+    <https://learn.microsoft.com/en-us/openspecs/exchange_server_protocols/ms-oxrtfcp/a1f226ed-31e3-4565-9d26-af3c6714c93f>
+- **The Compressed RTF Format** (freeutils JTnef notes) — a widely cited,
+  plain-language cross-check of the LZFu layout.
+  <https://www.freeutils.net/source/jtnef/rtfcompressed>
+
+### Appointment recurrence
+
+- **[MS-OXOCAL] Appointment and Meeting Object Protocol** —
+  `PidLidAppointmentRecur` (`RecurrencePattern`), recurrence frequency and
+  pattern types, and the weekday bit flags used by `appointmentRecurrence()`.
+  <https://learn.microsoft.com/en-us/openspecs/exchange_server_protocols/ms-oxocal/>
+  - `RecurrencePattern` structure:
+    <https://learn.microsoft.com/en-us/openspecs/exchange_server_protocols/ms-oxocal/cf7153b4-f8b5-4cb6-bf14-e78d21f94814>
 
 ## Conventions
 

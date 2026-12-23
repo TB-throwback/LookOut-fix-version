@@ -39,6 +39,10 @@
  * test actually needs it, and prefer building the precise bytes a case asserts
  * over a general-purpose generator. All integers are little-endian unless
  * noted.
+ *
+ * The layouts follow the Microsoft Open Specifications ([MS-OXTNEF],
+ * [MS-OXCDATA], [MS-OXRTFCP]); see the "Sources and references" section of
+ * tests/README.md for links.
  */
 
 export const LVL_MESSAGE = 0x1;
