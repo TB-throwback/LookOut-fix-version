@@ -41,6 +41,14 @@ test("P01 packaging contract: layout, declared files, and allow-list", async (t)
   const manifest = JSON.parse(
     new TextDecoder().decode(archive["manifest.json"]),
   );
+
+  // Release guard: the shipped manifest must keep its compatibility cap so the
+  // test-only relaxed variant can never leak into a release.
+  assert.ok(
+    manifest.browser_specific_settings.gecko.strict_max_version,
+    "production manifest must declare strict_max_version",
+  );
+
   const declaredPaths = new Set([
     ...Object.values(manifest.icons),
     manifest.background.page,
@@ -97,4 +105,43 @@ test("P01 packaging contract: layout, declared files, and allow-list", async (t)
       `Archive must not include ${forbiddenFile}`,
     );
   }
+});
+
+test("build helper relaxMaxVersion drops only the version cap", async (t) => {
+  const tempDir = await mkdtemp(join(tmpdir(), "lookout-xpi-relaxed-"));
+  t.after(() => rm(tempDir, { recursive: true, force: true }));
+
+  const plainPath = join(tempDir, "lookout-plain.xpi");
+  const relaxedPath = join(tempDir, "lookout-relaxed.xpi");
+  buildXpi(plainPath);
+  buildXpi(relaxedPath, { relaxMaxVersion: true });
+
+  const readManifest = async (xpiPath) =>
+    JSON.parse(
+      new TextDecoder().decode(
+        unzipSync(new Uint8Array(await readFile(xpiPath)))["manifest.json"],
+      ),
+    );
+
+  const plain = await readManifest(plainPath);
+  const relaxed = await readManifest(relaxedPath);
+
+  assert.ok(plain.browser_specific_settings.gecko.strict_max_version);
+  assert.equal(
+    relaxed.browser_specific_settings.gecko.strict_max_version,
+    undefined,
+  );
+
+  // Only the cap may differ; everything else must be byte-for-byte equivalent.
+  assert.equal(
+    relaxed.browser_specific_settings.gecko.strict_min_version,
+    plain.browser_specific_settings.gecko.strict_min_version,
+  );
+  assert.equal(
+    relaxed.browser_specific_settings.gecko.id,
+    plain.browser_specific_settings.gecko.id,
+  );
+  assert.equal(relaxed.version, plain.version);
+  assert.deepEqual(relaxed.experiment_apis, plain.experiment_apis);
+  assert.deepEqual(Object.keys(relaxed).sort(), Object.keys(plain).sort());
 });

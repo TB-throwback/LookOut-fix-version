@@ -48,12 +48,32 @@ export function listPackagedFiles() {
   return PACKAGING_ENTRIES.flatMap(collectFiles).sort();
 }
 
-export function buildXpi(outputPath = DEFAULT_OUTPUT) {
+// Test-only manifest transform: drop `strict_max_version` so the extension can
+// be loaded and exercised on Thunderbird releases newer than the declared cap.
+// This isolates "the version cap blocks it" from "the code/APIs actually
+// broke". Release builds never use this; the packaging contract test guards
+// that the shipped manifest keeps its `strict_max_version`.
+export function relaxManifestMaxVersion(manifestJson) {
+  const manifest = JSON.parse(manifestJson);
+  const gecko = manifest.browser_specific_settings?.gecko;
+  if (gecko && "strict_max_version" in gecko) {
+    delete gecko.strict_max_version;
+  }
+  return new TextEncoder().encode(`${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+export function buildXpi(outputPath = DEFAULT_OUTPUT, { relaxMaxVersion = false } = {}) {
   const archiveEntries = {};
 
   for (const archivePath of listPackagedFiles()) {
     const sourcePath = join(SOURCE_DIR, archivePath);
-    archiveEntries[archivePath] = new Uint8Array(readFileSync(sourcePath));
+    if (archivePath === "manifest.json" && relaxMaxVersion) {
+      archiveEntries[archivePath] = relaxManifestMaxVersion(
+        readFileSync(sourcePath, "utf8"),
+      );
+    } else {
+      archiveEntries[archivePath] = new Uint8Array(readFileSync(sourcePath));
+    }
   }
 
   const archive = zipSync(archiveEntries, { level: 9 });

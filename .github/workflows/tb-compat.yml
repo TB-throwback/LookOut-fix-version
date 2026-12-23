@@ -1,0 +1,250 @@
+name: Thunderbird compatibility
+
+# Loads the built extension into real Thunderbird builds to catch the
+# version-compatibility failures that the Node suite cannot (addon disabled on
+# a newer release, Experiment API breaking).
+#
+# Runs:
+#   - on the weekly schedule and on demand (workflow_dispatch), and
+#   - on pull requests, but only when the `run-tb-compat` label is applied.
+#     Adding/removing the label is limited to users with write/triage access, so
+#     the label doubles as approval for the (slow) run.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  schedule:
+    - cron: "23 8 * * 1" # Mondays 08:23 UTC
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: "Thunderbird channel to test"
+        type: choice
+        options: [all, esr, stable, beta]
+        default: all
+      version:
+        description: "Exact Thunderbird version (overrides the channel download)"
+        type: string
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tb-compat-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Resolves the per-job channel matrices from the optional dispatch input.
+  setup:
+    name: resolve matrix
+    runs-on: ubuntu-latest
+    outputs:
+      production: ${{ steps.m.outputs.production }}
+      unbounded: ${{ steps.m.outputs.unbounded }}
+      functional: ${{ steps.m.outputs.functional }}
+    steps:
+      - id: m
+        env:
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          ch="${CHANNEL:-all}"
+          if [ "$ch" = "all" ]; then
+            echo 'production=["esr","stable"]' >> "$GITHUB_OUTPUT"
+            echo 'unbounded=["stable","beta"]' >> "$GITHUB_OUTPUT"
+            echo 'functional=["esr","stable","beta"]' >> "$GITHUB_OUTPUT"
+          else
+            echo "production=[\"$ch\"]" >> "$GITHUB_OUTPUT"
+            echo "unbounded=[\"$ch\"]" >> "$GITHUB_OUTPUT"
+            echo "functional=[\"$ch\"]" >> "$GITHUB_OUTPUT"
+          fi
+
+  # Production XPI (manifest as shipped). Must pass on channels within the cap.
+  production:
+    name: production (${{ matrix.channel }})
+    needs: setup
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-tb-compat')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.setup.outputs.production) }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install Thunderbird runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xz-utils bzip2 ca-certificates \
+            libgtk-3-0 libdbus-glib-1-2 libx11-xcb1 libxt6 libgbm1 \
+            libnss3 libnspr4 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+            libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libpango-1.0-0 libcairo2
+          sudo apt-get install -y --no-install-recommends libasound2t64 \
+            || sudo apt-get install -y --no-install-recommends libasound2
+
+      - name: Install dev dependencies
+        run: npm ci
+
+      - name: Load extension in Thunderbird
+        env:
+          TB_VERSION: ${{ inputs.version }}
+        run: |
+          args=(--channel "${{ matrix.channel }}" --no-xvfb --log "tb-compat-${{ matrix.channel }}.log")
+          if [ -n "$TB_VERSION" ]; then args+=(--version "$TB_VERSION"); fi
+          timeout 600 npm run tb:compat -- "${args[@]}"
+
+      - name: Upload Thunderbird log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tb-compat-log-${{ matrix.channel }}
+          path: tb-compat-${{ matrix.channel }}.log
+          if-no-files-found: ignore
+
+  # Relaxed XPI (strict_max_version removed). Proves the code and Experiment
+  # APIs still work on the newest builds, independent of the manifest cap.
+  unbounded:
+    name: unbounded (${{ matrix.channel }})
+    needs: setup
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-tb-compat')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.setup.outputs.unbounded) }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install Thunderbird runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xz-utils bzip2 ca-certificates \
+            libgtk-3-0 libdbus-glib-1-2 libx11-xcb1 libxt6 libgbm1 \
+            libnss3 libnspr4 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+            libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libpango-1.0-0 libcairo2
+          sudo apt-get install -y --no-install-recommends libasound2t64 \
+            || sudo apt-get install -y --no-install-recommends libasound2
+
+      - name: Install dev dependencies
+        run: npm ci
+
+      - name: Load extension in Thunderbird (cap removed)
+        env:
+          TB_VERSION: ${{ inputs.version }}
+        run: |
+          args=(--channel "${{ matrix.channel }}" --relax-max-version --no-xvfb --log "tb-compat-${{ matrix.channel }}-unbounded.log")
+          if [ -n "$TB_VERSION" ]; then args+=(--version "$TB_VERSION"); fi
+          timeout 600 npm run tb:compat -- "${args[@]}"
+
+      - name: Upload Thunderbird log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tb-compat-log-${{ matrix.channel }}-unbounded
+          path: tb-compat-${{ matrix.channel }}-unbounded.log
+          if-no-files-found: ignore
+
+  # Phase B: functional end-to-end using synthetic emails generated at test
+  # time and seeded into a local folder (no IMAP, no committed binaries).
+  functional:
+    name: functional (${{ matrix.channel }})
+    needs: setup
+    if: github.event_name != 'pull_request' || contains(github.event.pull_request.labels.*.name, 'run-tb-compat')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: ${{ fromJSON(needs.setup.outputs.functional) }}
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: npm
+
+      - name: Install Thunderbird runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            xvfb xz-utils bzip2 ca-certificates \
+            libgtk-3-0 libdbus-glib-1-2 libx11-xcb1 libxt6 libgbm1 \
+            libnss3 libnspr4 libxcomposite1 libxdamage1 libxfixes3 libxrandr2 \
+            libatk1.0-0 libatk-bridge2.0-0 libatspi2.0-0 libpango-1.0-0 libcairo2
+          sudo apt-get install -y --no-install-recommends libasound2t64 \
+            || sudo apt-get install -y --no-install-recommends libasound2
+
+      - name: Install dev dependencies
+        run: npm ci
+
+      - name: Seed synthetic messages and check decoding
+        env:
+          TB_VERSION: ${{ inputs.version }}
+        run: |
+          args=(--channel "${{ matrix.channel }}" --relax-max-version --timeout 180 --log "tb-functional-${{ matrix.channel }}.log")
+          if [ -n "$TB_VERSION" ]; then args+=(--version "$TB_VERSION"); fi
+          timeout 900 npm run tb:functional -- "${args[@]}"
+
+      - name: Upload Thunderbird log
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: tb-functional-log-${{ matrix.channel }}
+          path: tb-functional-${{ matrix.channel }}.log
+          if-no-files-found: ignore
+
+  # Early warning: compare the latest published builds against the manifest cap
+  # so a stale strict_max_version is noticed before users report it. Advisory,
+  # and only meaningful for the branch the schedule/dispatch runs on.
+  version-watch:
+    name: manifest max-version check
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out
+        uses: actions/checkout@v7
+
+      - name: Compare latest Thunderbird versions against the manifest cap
+        run: |
+          set -euo pipefail
+          redirect() {
+            curl -sS -o /dev/null -w '%{redirect_url}' \
+              "https://download.mozilla.org/?product=$1&os=linux64&lang=en-US"
+          }
+          version_of() { sed -E 's#.*/thunderbird-([0-9][^/]*?)\.tar\.(xz|bz2)$#\1#'; }
+          release="$(redirect thunderbird-latest | version_of)"
+          beta="$(redirect thunderbird-beta-latest | version_of)"
+          esr="$(redirect thunderbird-esr-latest | version_of)"
+          cap="$(node -p "require('./src/manifest.json').browser_specific_settings.gecko.strict_max_version")"
+          {
+            echo "## Thunderbird version watch"
+            echo ""
+            echo "| channel | latest | manifest \`strict_max_version\` |"
+            echo "| --- | --- | --- |"
+            echo "| release | \`$release\` | \`$cap\` |"
+            echo "| beta | \`$beta\` | \`$cap\` |"
+            echo "| esr | \`$esr\` | \`$cap\` |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "release=$release beta=$beta esr=$esr cap=$cap"

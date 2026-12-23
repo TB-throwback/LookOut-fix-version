@@ -1,5 +1,10 @@
 import { TnefExtractor } from "/scripts/lookout.mjs";
 import * as storage from "./scripts/storage.mjs";
+import {
+  isJunkMessage,
+  isTnefCandidate,
+  partitionDecodedFiles,
+} from "./scripts/message-logic.mjs";
 
 // Migrate legacy prefs to local storage.
 await storage.migratePrefs();
@@ -84,14 +89,12 @@ async function showMessageBody(tab, html) {
 }
 
 async function handleMessage(tab, message) {
-  if (message.junk || message.folder?.specialUse?.includes("junk")) {
-      console.log(
-        "LookOut: TNEF processing cancelled for junk message"
-      );
+  if (isJunkMessage(message)) {
+    console.log("LookOut: TNEF processing cancelled for junk message");
 
-      await showJunkWarning(tab);
+    await showJunkWarning(tab);
 
-      return;
+    return;
   }
 
   // Read attachments of the message.
@@ -105,12 +108,10 @@ async function handleMessage(tab, message) {
   let calendarInvitations = [];
   let messageBody = null;
 
+  const existingPartNames = new Set(attachments.map((a) => a.partName));
+
   for (let attachment of attachments) {
-    if (
-      attachment.name != "winmail.dat" &&
-      attachment.contentType != "application/ms-tnef" &&
-      prefs["strict_contenttype"]
-    ) {
+    if (!isTnefCandidate(attachment, prefs)) {
       continue;
     }
 
@@ -122,67 +123,34 @@ async function handleMessage(tab, message) {
     let tnefExtractor = new TnefExtractor();
     let tnefFiles = await tnefExtractor.parse(file, null, prefs);
 
-    for (let i = 0; i < tnefFiles.length; i++) {
-      let partName = `${attachment.partName}.${i + 1}`;
+    const partition = partitionDecodedFiles(tnefFiles, {
+      partNamePrefix: attachment.partName,
+      existingPartNames,
+      replaceBody: prefs["replace_body"],
+    });
 
-      // Skip if we have added that attachment already.
-      if (attachments.find(a => a.partName == partName)) {
-        continue;
+    /*
+     * TNEF can contain the original HTML message body. Keep the decoded body
+     * separate so it can replace the body Thunderbird displayed from the MIME
+     * message.
+     */
+    if (partition.bodyFile) {
+      try {
+        messageBody = await decodeTnefBody(partition.bodyFile);
+      } catch (error) {
+        console.error("LookOut: unable to read TNEF message body", error);
       }
-
-      /*
-       * TNEF can contain the original HTML message body.
-       *
-       * Keep the decoded body separate so it can replace the body
-       * Thunderbird displayed from the MIME message.
-       */
-      if (tnefFiles[i].name == "body_part_0.html" && prefs["replace_body"]) {
-        try {
-          messageBody = await decodeTnefBody(tnefFiles[i]);
-        } catch (error) {
-          console.error(
-            "LookOut: unable to read TNEF message body",
-            error
-          );
-        }
-
-        continue;
-      }
-
-      /*
-       * TNEF can contain an iCalendar meeting request. At this point
-       * Thunderbird's normal MIME parser has already finished, so the
-       * decoded calendar part will otherwise only become an attachment.
-       *
-       * Keep the decoded File object and pass it separately into the
-       * Thunderbird iMIP/calendar integration.
-       */
-      let contentType = (
-        tnefFiles[i].type || ""
-      ).toLowerCase().split(";")[0].trim();
-
-      if (contentType == "text/calendar") {
-        calendarInvitations.push({
-          file: tnefFiles[i],
-          partName,
-        });
-      }
-
-      /*
-       * Keep adding the decoded file as an attachment. This preserves the
-       * existing LookOut behavior and means the ICS remains available to
-       * the user even if the calendar integration cannot process it.
-       */
-      let tnefAttachment = {
-        contentType: tnefFiles[i].type,
-        name: tnefFiles[i].name,
-        size: tnefFiles[i].size,
-        partName,
-        file: tnefFiles[i],
-      };
-
-      tnefAttachments.push(tnefAttachment);
     }
+
+    /*
+     * Keep adding the decoded files as attachments, including any iCalendar
+     * part, so it stays available even if the calendar integration cannot
+     * process it.
+     */
+    tnefAttachments = tnefAttachments.concat(partition.attachments);
+    calendarInvitations = calendarInvitations.concat(
+      partition.calendarInvitations
+    );
 
     if (tnefFiles.length > 0 && prefs["remove_winmail_dat"]) {
       removedParts.push(attachment.partName);

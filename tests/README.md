@@ -87,8 +87,10 @@ tests/
   robustness-security.test.mjs  R01-R03, R05  malformed input, paths, bounds
   robustness-fuzz.test.mjs      R04      opt-in seeded fuzz harness
   packaging-contract.test.mjs   P01      built XPI layout / allow-list
+  mime-builder.test.mjs         unit tests for the synthetic MIME builder
   helpers/
     tnef-builder.mjs            synthetic TNEF / MAPI / RTF encoder
+    mime-builder.mjs            synthetic RFC 5322 messages with TNEF parts
     parser-loader.mjs           loads production code; parse/extract helpers
     fuzz-runner.mjs             child-process entry point for R04
 ```
@@ -226,6 +228,21 @@ prefer building the exact bytes a case asserts over a general-purpose generator.
 - `extractTnef(input, prefs)` — `{ file, name, type, size, bytes }` via the wrapper.
 - `binaryToBytes()` / `bytesToBinary()` — string ↔ `Uint8Array` helpers (the
   parser works on binary strings internally).
+
+### `helpers/mime-builder.mjs`
+
+Builds raw RFC 5322 `.eml` text at test time (no committed binaries) for
+Thunderbird integration fixtures.
+
+- `buildMessage({ from, to, subject, date, body, attachments })` — a
+  `multipart/mixed` message; attachments are base64-encoded.
+- `winmailDatBytes(tnefAttributes)` — TNEF bytes for a `winmail.dat`.
+- `buildTnefMessage({ tnefAttributes, ... })` — convenience wrapper that embeds
+  one TNEF attachment (default name `winmail.dat`, type `application/ms-tnef`).
+- `extractBase64Part(message, filename)` — pull an attachment payload back out.
+
+The TNEF payload is produced by `tnef-builder.mjs`, so integration fixtures reuse
+the same synthetic encoder as the unit suite.
 
 ### `helpers/fuzz-runner.mjs`
 
