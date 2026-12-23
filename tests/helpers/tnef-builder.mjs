@@ -35,6 +35,8 @@ export const MAPI_PROP = {
   SENDER_EMAIL_ADDRESS: 0x0c1f,
   RTF_COMPRESSED: 0x1009,
   BODY_HTML: 0x1013,
+  APPOINTMENT_ALL_DAY: 0x8215,
+  APPOINTMENT_RECUR: 0x8216,
   APPOINTMENT_REQUIRED_ATTENDEES: 0x823b,
   APPOINTMENT_OPTIONAL_ATTENDEES: 0x823c,
   ATTACH_LONG_FILENAME: 0x3707,
@@ -421,6 +423,13 @@ export function mapiNamedStringProperty(
   return bytes;
 }
 
+export function mapiNamedBinaryProperty(name, value, options = {}) {
+  const bytes = namedPropertyHeader(name, MAPI_TYPE.BINARY, options);
+  const raw = toBytes(value);
+  bytes.push(...uint32(1), ...uint32(raw.length), ...padTo4(raw));
+  return bytes;
+}
+
 export function mapiBinaryProperty(name, value) {
   const raw = toBytes(value);
   return [
@@ -476,6 +485,59 @@ export function mapiPropsAttribute(properties = []) {
     TNEF_TYPE.BYTE,
     buildMapi(properties),
   );
+}
+
+export function minutesFrom1601(date) {
+  return Math.round(date.getTime() / 60000 + 11644473600 / 60);
+}
+
+export function appointmentRecurrence({
+  frequency,
+  patternType,
+  dayBits = 0,
+  period = 1,
+  endType,
+  occurrenceCount = 0,
+  firstDateTime,
+  firstDOW = 0,
+  deletedInstanceDates = [],
+  modifiedInstanceDates = [],
+  startDate,
+  endDate,
+}) {
+  if (patternType !== 0x0000 && patternType !== 0x0001) {
+    throw new Error(`Unsupported recurrence pattern type: 0x${patternType.toString(16)}`);
+  }
+
+  const bytes = [
+    ...uint16(0x3004),
+    ...uint16(0x3004),
+    ...uint16(frequency),
+    ...uint16(patternType),
+    ...uint16(0),
+    ...uint32(firstDateTime ?? minutesFrom1601(startDate)),
+    ...uint32(period),
+    ...uint32(0),
+  ];
+
+  if (patternType === 0x0001) {
+    bytes.push(...uint32(dayBits));
+  }
+
+  bytes.push(...uint32(endType), ...uint32(occurrenceCount), ...uint32(firstDOW));
+  bytes.push(...uint32(deletedInstanceDates.length));
+  for (const date of deletedInstanceDates) {
+    bytes.push(...uint32(minutesFrom1601(date)));
+  }
+  bytes.push(...uint32(modifiedInstanceDates.length));
+  for (const date of modifiedInstanceDates) {
+    bytes.push(...uint32(minutesFrom1601(date)));
+  }
+  bytes.push(
+    ...uint32(minutesFrom1601(startDate)),
+    ...uint32(minutesFrom1601(endDate)),
+  );
+  return bytes;
 }
 
 export function attachmentAttributes({

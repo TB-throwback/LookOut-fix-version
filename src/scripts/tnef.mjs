@@ -1296,22 +1296,22 @@ function ical_date_string(dt) {
 }
 
 
+function ical_date_only_string(dt) {
+  return ("" + dt.getUTCFullYear() + ntoa_pad(dt.getUTCMonth() + 1, 2) +
+    ntoa_pad(dt.getUTCDate(), 2));
+}
+
+
 function ical_day_list_from_bitset(bits) {
-  var vcal_str = "";
-  if (bits & 0x01) vcal_str += "SU";
-  if (bits > 0x01) vcal_str += ",";
-  if (bits & 0x02) vcal_str += "MO";
-  if (bits > 0x03) vcal_str += ",";
-  if (bits & 0x04) vcal_str += "TU";
-  if (bits > 0x07) vcal_str += ",";
-  if (bits & 0x08) vcal_str += "WE";
-  if (bits > 0x0F) vcal_str += ",";
-  if (bits & 0x10) vcal_str += "TH";
-  if (bits > 0x1F) vcal_str += ",";
-  if (bits & 0x20) vcal_str += "FR";
-  if (bits > 0x3F) vcal_str += ",";
-  if (bits & 0x40) vcal_str += "SA";
-  return (vcal_str);
+  var days = [];
+  if (bits & 0x01) days.push("SU");
+  if (bits & 0x02) days.push("MO");
+  if (bits & 0x04) days.push("TU");
+  if (bits & 0x08) days.push("WE");
+  if (bits & 0x10) days.push("TH");
+  if (bits & 0x20) days.push("FR");
+  if (bits & 0x40) days.push("SA");
+  return days.join(",");
 }
 
 
@@ -1442,6 +1442,11 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     vcal_str += "LOCATION:" + mescape(mattr.values[0]) + "\n";
   }
 
+  var all_day = false;
+  mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_ALL_DAY);
+  if (mattr && mattr.num_values > 0)
+    all_day = mattr.values[0] != 0;
+
   // Date Start
   mattr = mapi_attr_find(mattrs, MAPI_START_DATE);
   if (!mattr || !mattr.num_values)
@@ -1450,7 +1455,10 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_START_DATE);
   if (mattr && mattr.num_values) {
     var dt = mattr.values[0];
-    vcal_str += "DTSTART:" + ical_date_string(dt) + "\n";
+    if (all_day)
+      vcal_str += "DTSTART;VALUE=DATE:" + ical_date_only_string(dt) + "\n";
+    else
+      vcal_str += "DTSTART:" + ical_date_string(dt) + "\n";
   }
 
   // Date End
@@ -1461,7 +1469,10 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     mattr = mapi_attr_find(mattrs, MAPI_APPOINTMENT_END_DATE);
   if (mattr && mattr.num_values) {
     var dt = mattr.values[0];
-    vcal_str += "DTEND:" + ical_date_string(dt) + "\n";
+    if (all_day)
+      vcal_str += "DTEND;VALUE=DATE:" + ical_date_only_string(dt) + "\n";
+    else
+      vcal_str += "DTEND:" + ical_date_string(dt) + "\n";
   }
 
   // Date Stamp
@@ -1490,7 +1501,7 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
   const MAPI_APPT_RECUR_PATT_HJ_MONTH_NTH = 0x000B;
   const MAPI_APPT_RECUR_PATT_HJ_MONTH_END = 0x000C;
   const MAPI_APPT_RECUR_END_AFTER_DATE = 0x00002021;
-  const MAPI_APPT_RECUR_END_AFTER_OCCURS = 0x00002021;
+  const MAPI_APPT_RECUR_END_AFTER_OCCURS = 0x00002022;
   const MAPI_APPT_RECUR_END_NEVER = 0x00002023;
   const MAPI_APPT_RECUR_END_NEVER_EVER = 0xFFFFFFFF;
 
@@ -1518,7 +1529,7 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
     vcal_str += "RRULE:";
     switch (recur_freq) {
       case MAPI_APPT_RECUR_FREQ_DAILY: vcal_str += "FREQ=DAILY"; break;
-      case MAPI_APPT_RECUR_FREQ_WEEKLY: vcal_str += "FREQ=WEEKLY;"; break;
+      case MAPI_APPT_RECUR_FREQ_WEEKLY: vcal_str += "FREQ=WEEKLY"; break;
       case MAPI_APPT_RECUR_FREQ_MONTHLY: vcal_str += "FREQ=MONTHLY"; break;
       case MAPI_APPT_RECUR_FREQ_YEARLY: vcal_str += "FREQ=YEARLY"; break;
     }

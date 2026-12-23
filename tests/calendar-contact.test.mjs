@@ -2,14 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import {
+  appointmentRecurrence,
   buildTnef,
   MAPI_PROP,
   MAPI_TYPE,
+  mapiNamedBinaryProperty,
+  mapiNamedScalarProperty,
   mapiNamedStringProperty,
   mapiPropsAttribute,
   mapiScalarProperty,
   mapiStringProperty,
   messageClassAttribute,
+  minutesFrom1601,
   PSETID_APPOINTMENT,
 } from "./helpers/tnef-builder.mjs";
 import { parseTnef } from "./helpers/parser-loader.mjs";
@@ -121,4 +125,62 @@ test("C04 appointment instant renders as UTC regardless of host timezone", () =>
     assert.equal(result.status, 0, result.stderr);
     assert.match(result.stdout, /\nDTSTART:20250102T030405Z\n/);
   }
+});
+
+test("C03 recurrence day rules and all-day dates encode correctly", async () => {
+  const recurrenceStart = new Date(Date.UTC(2025, 0, 6));
+  const recurrence = appointmentRecurrence({
+    frequency: 0x200b,
+    patternType: 0x0001,
+    dayBits: 0x32,
+    period: 2,
+    endType: 0x2022,
+    occurrenceCount: 10,
+    firstDateTime: minutesFrom1601(recurrenceStart),
+    startDate: recurrenceStart,
+    endDate: new Date(Date.UTC(2025, 2, 17)),
+  });
+  const recurrenceInput = buildTnef([
+    messageClassAttribute("IPM.Appointment"),
+    mapiPropsAttribute([
+      mapiNamedBinaryProperty(MAPI_PROP.APPOINTMENT_RECUR, recurrence, {
+        guid: PSETID_APPOINTMENT,
+      }),
+    ]),
+  ]);
+
+  const recurrenceRecords = await parseTnef(recurrenceInput);
+  assert.equal(recurrenceRecords.length, 1);
+  const recurrenceLines = Buffer.from(recurrenceRecords[0].bytes)
+    .toString()
+    .split("\n");
+  assert.ok(
+    recurrenceLines.includes(
+      "RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=10;BYDAY=MO,TH,FR",
+    ),
+  );
+
+  const allDayStart = new Date(Date.UTC(2025, 0, 2));
+  const allDayEnd = new Date(Date.UTC(2025, 0, 3));
+  const allDayInput = buildTnef([
+    messageClassAttribute("IPM.Appointment"),
+    mapiPropsAttribute([
+      mapiNamedScalarProperty(
+        MAPI_PROP.APPOINTMENT_ALL_DAY,
+        MAPI_TYPE.BOOLEAN,
+        1,
+        { guid: PSETID_APPOINTMENT },
+      ),
+      mapiScalarProperty(MAPI_PROP.START_DATE, MAPI_TYPE.SYSTIME, allDayStart),
+      mapiScalarProperty(MAPI_PROP.END_DATE, MAPI_TYPE.SYSTIME, allDayEnd),
+    ]),
+  ]);
+
+  const allDayRecords = await parseTnef(allDayInput);
+  assert.equal(allDayRecords.length, 1);
+  const allDayLines = Buffer.from(allDayRecords[0].bytes)
+    .toString()
+    .split("\n");
+  assert.ok(allDayLines.includes("DTSTART;VALUE=DATE:20250102"));
+  assert.ok(allDayLines.includes("DTEND;VALUE=DATE:20250103"));
 });
