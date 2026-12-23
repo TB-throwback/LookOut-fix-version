@@ -9,7 +9,7 @@
       "strict_max_version": "162.*"
     }
   },
-  "version": "7.5",
+  "version": "8.0",
   "default_locale": "en-US",
   "author": "Dugite-Code",
   "homepage_url": "https://github.com/TB-throwback/LookOut-fix-version/",
@@ -31,20 +31,6 @@
           ]
         ],
         "script": "api/Attachment/implementation.js"
-      }
-    },
-    "LegacyPrefs": {
-      "schema": "api/LegacyPrefs/schema.json",
-      "parent": {
-        "scopes": [
-          "addon_parent"
-        ],
-        "paths": [
-          [
-            "LegacyPrefs"
-          ]
-        ],
-        "script": "api/LegacyPrefs/implementation.js"
       }
     }
   },

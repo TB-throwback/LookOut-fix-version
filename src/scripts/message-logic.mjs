@@ -17,6 +17,14 @@ export function isJunkMessage(message) {
 }
 
 /**
+ * Whether the Junk warning notification should be shown. Junk messages are
+ * always skipped; this only controls the notification.
+ */
+export function shouldShowJunkWarning(prefs) {
+  return prefs?.junk_warning !== false;
+}
+
+/**
  * Whether an attachment should be treated as a TNEF (winmail.dat) candidate.
  * In strict mode only the winmail.dat name or the ms-tnef content type qualify.
  */

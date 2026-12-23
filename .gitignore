@@ -1,5 +1,5 @@
 /node_modules/
-/lookout_fix_version-beta-tb.xpi
+/lookout_fix_version-*.xpi
 /webext-linter-report.txt
 /WEBEXT-LINTER-CACHE/
 /xpi-review-*/

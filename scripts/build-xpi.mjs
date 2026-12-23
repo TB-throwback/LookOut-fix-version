@@ -11,7 +11,7 @@ export const DEFAULT_OUTPUT = join(
   "lookout_fix_version-beta-tb.xpi",
 );
 
-// Mirrors the explicit list in src/build.sh, including api/LegacyPrefs/README.md.
+// Mirrors the explicit list in src/build.sh.
 export const PACKAGING_ENTRIES = [
   "_locales",
   "api",
@@ -82,6 +82,6 @@ export function buildXpi(outputPath = DEFAULT_OUTPUT, { relaxMaxVersion = false 
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const outputPath = buildXpi();
+  const outputPath = buildXpi(process.argv[2] ? resolve(process.argv[2]) : DEFAULT_OUTPUT);
   console.log(`Built ${relative(REPO_ROOT, outputPath)}`);
 }

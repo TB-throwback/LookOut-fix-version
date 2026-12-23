@@ -23,21 +23,6 @@
     "extensionDescription": {
         "message": "LookOut lee e integra las partes codificadas TNEF en los emails"
     },
-    "extensions.lookout.attach_raw_mapi": {
-        "message": "falso"
-    },
-    "extensions.lookout.body_part_prefix": {
-        "message": "body_part_"
-    },
-    "extensions.lookout.description": {
-        "message": "LookOut lee e integra las partes codificadas TNEF en los emails"
-    },
-    "extensions.lookout.direct_to_calendar": {
-        "message": "falso"
-    },
-    "extensions.lookout.disable_filename_character_set": {
-        "message": "falso"
-    },
     "lookout.label": {
         "message": "Tu elemento de menú traducido"
     },
@@ -67,5 +52,11 @@
     },
     "junk_tnef_warning": {
         "message": "LookOut no procesó winmail.dat porque este mensaje está en la carpeta de correo no deseado."
+    },
+    "junk_warning_check.accesskey": {
+        "message": "M"
+    },
+    "junk_warning_check.label": {
+        "message": "Mostrar advertencia de correo no deseado"
     }
 }

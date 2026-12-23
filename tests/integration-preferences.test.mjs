@@ -1,9 +1,9 @@
 /**
- * Preference tests (scenarios I01, I02).
+ * Preference test (scenario I01).
  *
- * I01 and I02 test the storage helpers directly (src/scripts/storage.mjs):
- * applying defaults and stored overrides, and migrating legacy LookOut
- * preferences. These are the two "initial" integration scenarios.
+ * `getPrefs()` (src/scripts/storage.mjs) reads `browser.storage.local`, the
+ * WebExtension storage area. The LegacyPrefs experiment API and the legacy
+ * preference migration have been removed.
  *
  * The remaining integration scenarios (I03-I06: junk filtering, attachment
  * eligibility, body replacement, calendar collection) are deferred and are not
@@ -20,7 +20,7 @@
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { getPrefs, migratePrefs } from "../src/scripts/storage.mjs";
+import { getPrefs } from "../src/scripts/storage.mjs";
 
 const EXPECTED_DEFAULTS = {
   attach_raw_mapi: false,
@@ -30,6 +30,7 @@ const EXPECTED_DEFAULTS = {
   strict_contenttype: true,
   debug_enabled: false,
   body_part_prefix: "body_part_",
+  junk_warning: true,
 };
 
 test("I01 getPrefs applies defaults and stored overrides", async () => {
@@ -62,59 +63,4 @@ test("I01 getPrefs applies defaults and stored overrides", async () => {
     replace_body: false,
     body_part_prefix: "custom_",
   });
-});
-
-test("I02 migratePrefs moves LookOut legacy prefs only", async () => {
-  const prefix = "extensions.lookout.";
-  const legacy = new Map([
-    [`${prefix}replace_body`, false],
-    [`${prefix}body_part_prefix`, "custom_"],
-    ["unrelated.preference", "keep-me"],
-  ]);
-  const local = new Map();
-  const cleared = [];
-
-  globalThis.browser = {
-    LegacyPrefs: {
-      async getUserPref(name) {
-        return legacy.has(name) ? legacy.get(name) : null;
-      },
-      async clearUserPref(name) {
-        cleared.push(name);
-        legacy.delete(name);
-      },
-    },
-    storage: {
-      local: {
-        async set(values) {
-          for (const [key, value] of Object.entries(values)) {
-            local.set(key, value);
-          }
-        },
-      },
-    },
-  };
-
-  await migratePrefs();
-
-  assert.deepEqual(Object.fromEntries(local), {
-    replace_body: false,
-    body_part_prefix: "custom_",
-  });
-  assert.deepEqual(cleared.sort(), [
-    `${prefix}body_part_prefix`,
-    `${prefix}replace_body`,
-  ]);
-  assert.equal(legacy.get("unrelated.preference"), "keep-me");
-  assert.equal(legacy.has(`${prefix}replace_body`), false);
-  assert.equal(legacy.has(`${prefix}body_part_prefix`), false);
-  for (const absentName of [
-    "attach_raw_mapi",
-    "debug_enabled",
-    "disable_filename_character_set",
-    "remove_winmail_dat",
-    "strict_contenttype",
-  ]) {
-    assert.equal(local.has(absentName), false);
-  }
 });

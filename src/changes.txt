@@ -1,3 +1,16 @@
+8.0
+Note: This version has been developed using LLM's.
+* New option to disable the Junk warning notification
+* Fix attachment names occasionally gaining a trailing number
+* Preserve Unicode and long attachment filenames, and strip path separators and control characters
+* Fix MAPI property decoding and formatting (integers, floats, GUIDs and named properties)
+* Fix RTF body decoding and reject corrupt or size-mismatched streams
+* Fix calendar invites: recurrence rules, occurrence limits, all-day events and escaping
+* Correct the contact mobile phone property and vCard output
+* Read TNEF attachment dates
+* Store preferences in standard extension storage (remove the legacy preferences API)
+* Support Thunderbird up to 162.*
+
 7.5
 Note: This version has been developed using LLM's.
 * Fix umlauts in replaced message body - Credit jhit
