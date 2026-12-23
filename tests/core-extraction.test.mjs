@@ -7,7 +7,7 @@ import {
   codepageAttribute,
   latin1,
 } from "./helpers/tnef-builder.mjs";
-import { parseTnef } from "./helpers/parser-loader.mjs";
+import { extractTnef, parseTnef } from "./helpers/parser-loader.mjs";
 
 test("E01 minimal attachment carries data, filename, and MIME type", async () => {
   const input = buildTnef(
@@ -128,6 +128,28 @@ test("E06 disable_filename_character_set bypasses codepage conversion", async ()
     disable_filename_character_set: true,
   });
   assert.equal(bypassed[0].filename, "\u0080.txt");
+});
+
+test("E07 wrapper preserves long Unicode filenames and strips directories", async () => {
+  const basename = `日本語-Ω-${"a".repeat(180)}.txt`;
+  const input = buildTnef([
+    codepageAttribute(1252),
+    ...attachmentAttributes({
+      longFilename: `C:\\Users\\alice\\Documents\\${basename}`,
+      data: "unicode contents",
+      mimeType: "text/plain",
+    }),
+  ]);
+
+  const extracted = await extractTnef(input);
+
+  assert.equal(extracted.length, 1);
+  assert.equal(extracted[0].name, basename);
+  assert.equal(extracted[0].type, "text/plain");
+  assert.equal(
+    Buffer.from(extracted[0].bytes).toString(),
+    "unicode contents",
+  );
 });
 
 test("E08 attachment callback exposes declared date and metadata", async () => {

@@ -27,6 +27,7 @@ export const TNEF_ATTR = {
 export const MAPI_PROP = {
   SUBJECT: 0x0037,
   BODY_HTML: 0x1013,
+  ATTACH_LONG_FILENAME: 0x3707,
   ATTACH_MIME_TAG: 0x370e,
 };
 
@@ -190,6 +191,7 @@ export function attachmentAttributes({
   filenameBytes,
   data = [],
   includeFilename = true,
+  longFilename,
   mimeType,
 } = {}) {
   const attributes = [
@@ -201,20 +203,31 @@ export function attachmentAttributes({
     ),
   ];
 
+  const mapiProperties = [];
+  if (longFilename) {
+    mapiProperties.push(
+      mapiStringProperty(MAPI_PROP.ATTACH_LONG_FILENAME, longFilename, {
+        unicode: true,
+      }),
+    );
+  }
   if (mimeType) {
+    mapiProperties.push(
+      mapiStringProperty(MAPI_PROP.ATTACH_MIME_TAG, mimeType),
+    );
+  }
+  if (mapiProperties.length > 0) {
     attributes.push(
       tnefAttribute(
         LVL_ATTACHMENT,
         TNEF_ATTR.ATTACHMENT,
         TNEF_TYPE.BYTE,
-        buildMapi([
-          mapiStringProperty(MAPI_PROP.ATTACH_MIME_TAG, mimeType),
-        ]),
+        buildMapi(mapiProperties),
       ),
     );
   }
 
-  if (includeFilename) {
+  if (includeFilename && !longFilename) {
     const bytes = filenameBytes ?? (filename ? latin1(filename) : []);
     attributes.push(
       tnefAttribute(

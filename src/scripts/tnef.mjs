@@ -439,7 +439,7 @@ function tnef_file_add_mapi_attrs(file, files, pkg, attrs) {
     if (attrs[i].num_values) {
       switch (attrs[i].name) {
         case MAPI_ATTACH_LONG_FILENAME:
-          file.name = tnef_file_munge_fname(attrs[i].values[0], files, pkg.code_page);
+          file.name = tnef_file_munge_fname(attrs[i].values[0], files, null);
           break;
 
         case MAPI_ATTACH_DATA_OBJ:
