@@ -4,6 +4,7 @@ import {
   attachmentAttributes,
   buildTnef,
   latin1,
+  textBodyAttribute,
 } from "./helpers/tnef-builder.mjs";
 import {
   extractTnef,
@@ -57,6 +58,39 @@ test("R01 malformed and truncated inputs fail safely", async () => {
   );
   const truncatedPayload = validAttachment.slice(0, -5);
   assert.deepEqual(await parseTnef(truncatedPayload), []);
+});
+
+test("R02 oversized declared length terminates and bad checksums continue", async () => {
+  function withDeclaredLength(tnef, length) {
+    const copy = Uint8Array.from(tnef);
+    copy[11] = length & 0xff;
+    copy[12] = (length >>> 8) & 0xff;
+    copy[13] = (length >>> 16) & 0xff;
+    copy[14] = (length >>> 24) & 0xff;
+    return copy;
+  }
+
+  const validAttribute = attachmentAttributes({
+    filename: "oversized.bin",
+    data: [1, 2, 3, 4],
+  });
+  const streamWithTrailing = buildTnef([
+    ...validAttribute,
+    textBodyAttribute("trailing body"),
+  ]);
+
+  const oversized = withDeclaredLength(
+    streamWithTrailing,
+    streamWithTrailing.length + 128,
+  );
+  assert.deepEqual(await parseTnef(oversized), []);
+
+  const badChecksum = Uint8Array.from(buildTnef(validAttribute));
+  badChecksum[badChecksum.length - 1] ^= 0xff;
+  const records = await parseTnef(badChecksum);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].filename, "oversized.bin");
+  assert.deepEqual(Array.from(records[0].bytes), [1, 2, 3, 4]);
 });
 
 test("R03 path fragments, NUL, and control characters become safe basenames", async () => {
