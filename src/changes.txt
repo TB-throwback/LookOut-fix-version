@@ -3,7 +3,7 @@ Note: This version has been developed using LLM's.
 * New option to disable the Junk warning notification
 * Fix attachment names occasionally gaining a trailing number
 * Fix opening attachments whose TNEF part had no MIME type (infer it from the filename extension)
-* Name and type embedded message attachments as .eml / message/rfc822 so they open
+* Decode embedded (forwarded) messages into a real .eml that opens in Thunderbird
 * Preserve Unicode and long attachment filenames, and strip path separators and control characters
 * Fix MAPI property decoding and formatting (integers, floats, GUIDs and named properties)
 * Fix RTF body decoding and reject corrupt or size-mismatched streams

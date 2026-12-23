@@ -18,6 +18,8 @@
  * It is asserted against the parser (`parserFiles` records) by the unit test and
  * against Thunderbird's live `currentAttachments` by the functional runner, so
  * issue #111 (inferred type) and #96 (embedded message) are covered end-to-end.
+ * `expectEmlContains` lists substrings that must appear in a rebuilt `.eml`
+ * attachment read back from Thunderbird (issue #96).
  *
  * Keeping expectations here — rather than adopting the upstream C tool's output
  * — is deliberate: these are our contracts.
@@ -25,6 +27,7 @@
 
 import {
   attachmentAttributes,
+  buildTnef,
   embeddedMessageAttributes,
   IID_IMESSAGE,
   MAPI_PROP,
@@ -134,17 +137,31 @@ export function scenarios() {
       name: "embedded-message",
       subject: "TNEF with an embedded message",
       description:
-        "An embedded message is named .eml and typed message/rfc822 (#96).",
+        "An embedded message is rebuilt as a real .eml typed message/rfc822 (#96).",
       message: buildTnefMessage({
         subject: "TNEF with an embedded message",
         tnefAttributes: embeddedMessageAttributes({
-          data: [...IID_IMESSAGE, 1, 2, 3],
+          // A forwarded message: IID_IMessage + a nested TNEF stream whose
+          // attMsgProps carry the headers and body.
+          data: [
+            ...IID_IMESSAGE,
+            ...buildTnef([
+              mapiPropsAttribute([
+                mapiStringProperty(MAPI_PROP.SUBJECT, "Forwarded conversation"),
+                mapiStringProperty(MAPI_PROP.BODY_HTML, "<p>Hello</p>", {
+                  unicode: true,
+                }),
+              ]),
+            ]),
+          ],
           attachMethod: 5,
         }),
       }),
       parserFiles: ["tnef-part-0.eml"],
       expectFiles: ["tnef-part-0.eml"],
       expectTypes: { "tnef-part-0.eml": "message/rfc822" },
+      // The rebuilt .eml must carry the forwarded message's headers and body.
+      expectEmlContains: ["Subject: Forwarded conversation", "Hello"],
     },
   ];
 }

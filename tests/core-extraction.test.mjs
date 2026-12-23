@@ -1,11 +1,11 @@
 /**
- * Core extraction tests (scenarios E01-E14).
+ * Core extraction tests (scenarios E01-E16).
  *
  * Covers how the parser turns TNEF attachment attributes into output records:
  * data / filename / MIME type, multiple attachments, duplicate-name handling,
  * missing-name fallback, codepage decoding, Unicode long filenames through the
  * wrapper, attachment dates, MIME-type inference from the extension (#111), and
- * embedded-message naming/typing (#96).
+ * embedded messages rebuilt as real `.eml` messages (#96).
  *
  * Workflow used throughout:
  *   1. Build a synthetic TNEF byte stream with helpers from
@@ -322,12 +322,24 @@ test("E12 an unknown extension with no MIME tag stays untyped (#111)", async () 
   assert.equal(records[0].contentType, null);
 });
 
-test("E13 embedded message (ATTACH_METHOD 5) is named .eml and typed message/rfc822 (#96)", async () => {
-  // PidTagAttachMethod = 5 (ATTACH_EMBEDDED_MSG) marks a forwarded message.
+test("E13 embedded message (ATTACH_METHOD 5) is rebuilt as a real .eml (#96)", async () => {
+  // PidTagAttachMethod = 5 (ATTACH_EMBEDDED_MSG) marks a forwarded message,
+  // whose PidTagAttachDataObject is IID_IMessage + a nested TNEF stream.
+  const nested = buildTnef([
+    mapiPropsAttribute([
+      mapiStringProperty(MAPI_PROP.SUBJECT, "Forwarded note"),
+      mapiStringProperty(MAPI_PROP.SENDER_NAME, "Alice"),
+      mapiStringProperty(MAPI_PROP.SENDER_EMAIL_ADDRESS, "alice@example.com"),
+      mapiStringProperty(MAPI_PROP.DISPLAY_TO, "Bob <bob@example.com>"),
+      mapiStringProperty(MAPI_PROP.BODY_HTML, "<p>Forwarded body</p>", {
+        unicode: true,
+      }),
+    ]),
+  ]);
   const input = buildTnef([
     ...embeddedMessageAttributes({
       filename: "forwarded",
-      data: latin1("nested message body"),
+      data: [...IID_IMESSAGE, ...nested],
       attachMethod: 5,
     }),
   ]);
@@ -337,15 +349,30 @@ test("E13 embedded message (ATTACH_METHOD 5) is named .eml and typed message/rfc
   assert.equal(records.length, 1);
   assert.equal(records[0].filename, "forwarded.eml");
   assert.equal(records[0].contentType, "message/rfc822");
+
+  // The decoded bytes must be a real message, not the raw TNEF binary.
+  const eml = Buffer.from(records[0].bytes).toString("latin1");
+  assert.equal(records[0].length, eml.length);
+  assert.match(eml, /^From: Alice <alice@example\.com>\r\n/);
+  assert.match(eml, /\r\nTo: Bob <bob@example\.com>\r\n/);
+  assert.match(eml, /\r\nSubject: Forwarded note\r\n/);
+  assert.match(eml, /\r\nContent-Type: text\/html\r\n/);
+  assert.match(eml, /<p>Forwarded body<\/p>\r\n$/);
 });
 
-test("E14 embedded message detected by its IID_IMessage payload is named .eml (#96)", async () => {
+test("E14 embedded message detected by its IID_IMessage payload is rebuilt (#96)", async () => {
   // Even without AttachMethod, a PidTagAttachDataObject value that begins with
   // IID_IMessage is an embedded message; a nameless one falls back to the
-  // parser's usual tnef-part-N name.
+  // parser's usual tnef-part-N name. A plain-text body comes from PidTagBody.
+  const nested = buildTnef([
+    mapiPropsAttribute([
+      mapiStringProperty(MAPI_PROP.SUBJECT, "Re: forwarded"),
+      mapiStringProperty(MAPI_PROP.BODY, "plain text body"),
+    ]),
+  ]);
   const input = buildTnef([
     ...embeddedMessageAttributes({
-      data: [...IID_IMESSAGE, ...latin1("nested")],
+      data: [...IID_IMESSAGE, ...nested],
       attachMethod: null,
     }),
   ]);
@@ -355,4 +382,57 @@ test("E14 embedded message detected by its IID_IMessage payload is named .eml (#
   assert.equal(records.length, 1);
   assert.equal(records[0].filename, "tnef-part-0.eml");
   assert.equal(records[0].contentType, "message/rfc822");
+
+  const eml = Buffer.from(records[0].bytes).toString("latin1");
+  assert.match(eml, /^Subject: Re: forwarded\r\n/m);
+  assert.match(eml, /\r\nContent-Type: text\/plain/);
+  assert.match(eml, /plain text body/);
+});
+
+test("E15 an embedded-message payload that is not a nested TNEF is not typed message/rfc822 (#96)", async () => {
+  // Never claim message/rfc822 for bytes we cannot rebuild into a message.
+  const input = buildTnef([
+    ...embeddedMessageAttributes({
+      filename: "forwarded",
+      data: latin1("this is not a nested tnef stream"),
+      attachMethod: 5,
+    }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].filename, "forwarded");
+  assert.equal(records[0].contentType, null);
+});
+
+test("E16 embedded message attachments become base64 MIME parts (#96)", async () => {
+  const nested = buildTnef([
+    mapiPropsAttribute([
+      mapiStringProperty(MAPI_PROP.SUBJECT, "With attachment"),
+      mapiStringProperty(MAPI_PROP.BODY_HTML, "<p>See attached</p>", {
+        unicode: true,
+      }),
+    ]),
+    ...attachmentAttributes({
+      filename: "image.png",
+      data: [137, 80, 78, 71],
+      mimeType: "image/png",
+    }),
+  ]);
+  const input = buildTnef([
+    ...embeddedMessageAttributes({
+      filename: "forwarded",
+      data: [...IID_IMESSAGE, ...nested],
+      attachMethod: 5,
+    }),
+  ]);
+
+  const records = await parseTnef(input);
+  const eml = Buffer.from(records[0].bytes).toString("latin1");
+
+  assert.match(eml, /Content-Type: multipart\/mixed; boundary="[^"]+"/);
+  assert.match(eml, /\r\nContent-Type: image\/png; name="image\.png"\r\n/);
+  assert.match(eml, /Content-Disposition: attachment; filename="image\.png"/);
+  assert.match(eml, /Content-Transfer-Encoding: base64/);
 });

@@ -126,10 +126,44 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   for (let i = 0; i < 60; i++) {
     const aboutMessage = getAboutMessage();
     if (aboutMessage) {
-      attachments = (aboutMessage.currentAttachments || []).map((a) => ({
-        name: a.name,
-        contentType: a.contentType,
-      }));
+      attachments = [];
+      for (const a of aboutMessage.currentAttachments || []) {
+        const record = { name: a.name, contentType: a.contentType };
+        // Read the reconstructed message body back, so the runner can assert a
+        // rebuilt embedded message is a real message (issue #96), not just that
+        // an attachment with that name is present.
+        if (a.contentType === "message/rfc822" && a.url) {
+          try {
+            const raw = await new Promise((resolve, reject) => {
+              const channel = Services.io.newChannelFromURI(
+                Services.io.newURI(a.url),
+                null,
+                Services.scriptSecurityManager.getSystemPrincipal(),
+                null,
+                Ci.nsILoadInfo.SEC_ALLOW_CROSS_ORIGIN_SEC_CONTEXT_IS_NULL,
+                Ci.nsIContentPolicy.TYPE_OTHER,
+              );
+              const loader = Cc["@mozilla.org/network/stream-loader;1"]
+                .createInstance(Ci.nsIStreamLoader);
+              loader.init({
+                onStreamComplete(loader, context, status, resultLength, result) {
+                  if (Components.isSuccessCode(status))
+                    resolve(Uint8Array.from(result));
+                  else
+                    reject(new Error("load failed: " + status));
+                },
+              });
+              channel.asyncOpen(loader, null);
+            });
+            let text = "";
+            for (const byte of raw) text += String.fromCharCode(byte);
+            record.text = text;
+          } catch (e) {
+            record.text = "READ_ERROR: " + e;
+          }
+        }
+        attachments.push(record);
+      }
       files = attachments.map((a) => a.name);
       if (expected.every((name) => files.includes(name))) {
         break;
@@ -382,6 +416,22 @@ Options:
         } else if (found.contentType !== type) {
           console.error(
             `  [${scenario.name}] FAIL ${name} contentType expected ${type}; saw ${found.contentType}`,
+          );
+          failures++;
+        }
+      }
+
+      // Optional content assertions against a rebuilt .eml (issue #96).
+      for (const needle of scenario.expectEmlContains ?? []) {
+        const hit = (observed.attachments ?? []).some(
+          (a) => typeof a.text === "string" && a.text.includes(needle),
+        );
+        if (!hit) {
+          const seen = (observed.attachments ?? [])
+            .map((a) => `${a.name}:${(a.text ?? "").slice(0, 60)}`)
+            .join(" | ");
+          console.error(
+            `  [${scenario.name}] FAIL .eml does not contain ${JSON.stringify(needle)} (${seen})`,
           );
           failures++;
         }

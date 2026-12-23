@@ -446,19 +446,250 @@ function tnef_file_unique_name(name, files) {
   return (candidate);
 }
 
+// An embedded message (PidTagAttachMethod = 5, or an IID_IMessage-prefixed
+// PidTagAttachDataObject) carries its message as a *nested TNEF stream*, not as
+// RFC 5322. Handing those bytes to Thunderbird as message/rfc822 opens it but
+// renders garbage. Instead, decode the nested stream and rebuild a real message
+// so it opens readably (#96), like MimeKit's ConvertEmbeddedMessages.
+var TNEF_EMBEDDED_MAX_DEPTH = 5;
+var tnef_embedded_depth = 0;
+
+// A minimal nsIInputStream look-alike over an in-memory binary string, so a
+// nested TNEF stream can be parsed by tnef_parse() without a File.
+function tnef_binary_stream(binary) {
+  var offset = 0;
+  return {
+    available: function () {
+      return binary.length - offset;
+    },
+    read8: function () {
+      var byte = binary.charCodeAt(offset);
+      offset += 1;
+      return byte;
+    },
+    readByteArray: function (bytes) {
+      var byteArray = [];
+      for (var i = 0; i < bytes; i++)
+        byteArray[i] = binary.charCodeAt(offset + i);
+      offset += bytes;
+      return byteArray;
+    },
+    readBytes: function (bytes) {
+      var out = binary.substr(offset, bytes);
+      offset += bytes;
+      return out;
+    },
+  };
+}
+
+// UTF-8 encode a JS string into a binary string (one char per byte), used for
+// RFC 2047 header encoding.
+function tnef_utf8_string(str) {
+  var out = "";
+  for (var i = 0; i < str.length; i++) {
+    var c = str.charCodeAt(i);
+    if (c < 0x80) {
+      out += String.fromCharCode(c);
+    } else if (c < 0x800) {
+      out += String.fromCharCode(0xc0 | (c >> 6), 0x80 | (c & 0x3f));
+    } else {
+      out += String.fromCharCode(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f),
+        0x80 | (c & 0x3f));
+    }
+  }
+  return out;
+}
+
+// A message header value: no newlines, and RFC 2047 encoded when non-ASCII.
+function tnef_mime_header_value(value) {
+  var str = (value == null ? "" : "" + value)
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\0/g, "")
+    .trim();
+  for (var i = 0; i < str.length; i++) {
+    var c = str.charCodeAt(i);
+    if (c < 32 || c > 126)
+      return "=?utf-8?B?" + tnef_base64_encode(tnef_utf8_string(str)) + "?=";
+  }
+  return str;
+}
+
+// Base64 encode a binary string, wrapped to 76-character lines.
+function tnef_base64_lines(str) {
+  var encoded = tnef_base64_encode(str);
+  var out = "";
+  for (var i = 0; i < encoded.length; i += 76)
+    out += encoded.substr(i, 76) + "\r\n";
+  return out;
+}
+
+function tnef_charset_from_cpid(cpid) {
+  if (!cpid || cpid == 65001)
+    return "utf-8";
+  return tnef_codepage_to_charset(cpid) || "utf-8";
+}
+
+function tnef_eml_sanitize_name(name) {
+  return ("" + (name || "attachment")).replace(/[\r\n"]/g, "_");
+}
+
+// Rebuild a real RFC 5322 / MIME message from a decoded embedded message.
+function tnef_assemble_embedded_eml(pkg, files) {
+  var prefix = (prefs && prefs["body_part_prefix"]) || "body_part_";
+  var html = null;
+  var text = null;
+  var rtf = null;
+
+  for (var i = 0; i < files.length; i++) {
+    var file = files[i];
+    if (!file.name || file.name.indexOf(prefix) !== 0)
+      continue;
+    if (!html && /\.html$/i.test(file.name))
+      html = file;
+    else if (!text && /\.txt$/i.test(file.name))
+      text = file;
+    else if (!rtf && /\.rtf$/i.test(file.name))
+      rtf = file;
+  }
+
+  var chosen = html || text || rtf || null;
+  var bodyType;
+  var bodyCharset = null;
+  var bodyData;
+
+  if (chosen) {
+    bodyData = chosen.data;
+    bodyType = /\.html$/i.test(chosen.name) ? "text/html" : "text/plain";
+    if (bodyType == "text/plain")
+      bodyCharset = tnef_charset_from_cpid(pkg.internet_cpid);
+  } else if (pkg.body_text) {
+    bodyData = pkg.body_text;
+    bodyType = "text/plain";
+    bodyCharset = tnef_charset_from_cpid(pkg.internet_cpid);
+  } else {
+    // No decodable body; still emit a valid (empty) message.
+    bodyData = "The forwarded message had no decodable body.\r\n";
+    bodyType = "text/plain";
+    bodyCharset = "utf-8";
+  }
+
+  var attachments = [];
+  for (var j = 0; j < files.length; j++) {
+    if (files[j] !== chosen)
+      attachments.push(files[j]);
+  }
+
+  var headers = [];
+  var from = "";
+  if (pkg.sender_name && pkg.sender_email)
+    from = pkg.sender_name + " <" + pkg.sender_email + ">";
+  else
+    from = pkg.sender_email || pkg.sender_name || pkg.from || "";
+  if (from)
+    headers.push("From: " + tnef_mime_header_value(from));
+  if (pkg.display_to)
+    headers.push("To: " + tnef_mime_header_value(pkg.display_to));
+  if (pkg.display_cc)
+    headers.push("Cc: " + tnef_mime_header_value(pkg.display_cc));
+  headers.push("Subject: " + tnef_mime_header_value(pkg.subject || ""));
+  var date = pkg.submit_time || pkg.delivery_time;
+  if (!(date instanceof Date))
+    date = new Date();
+  headers.push("Date: " + date.toUTCString());
+  headers.push("MIME-Version: 1.0");
+
+  var contentType = bodyType
+    + (bodyCharset ? "; charset=\"" + bodyCharset + "\"" : "");
+  var out = headers.join("\r\n") + "\r\n";
+
+  if (attachments.length === 0) {
+    out += "Content-Type: " + contentType + "\r\n";
+    out += "Content-Transfer-Encoding: 8bit\r\n\r\n";
+    out += bodyData + "\r\n";
+    return out;
+  }
+
+  var boundary = "----=_LookOut_Embedded_Message";
+  out += "Content-Type: multipart/mixed; boundary=\"" + boundary + "\"\r\n\r\n";
+  out += "--" + boundary + "\r\n";
+  out += "Content-Type: " + contentType + "\r\n";
+  out += "Content-Transfer-Encoding: 8bit\r\n\r\n";
+  out += bodyData + "\r\n";
+
+  for (var a = 0; a < attachments.length; a++) {
+    var att = attachments[a];
+    var attName = tnef_eml_sanitize_name(att.name);
+    out += "--" + boundary + "\r\n";
+    out += "Content-Type: " + (att.type || "application/octet-stream")
+      + "; name=\"" + attName + "\"\r\n";
+    out += "Content-Disposition: attachment; filename=\"" + attName + "\"\r\n";
+    out += "Content-Transfer-Encoding: base64\r\n\r\n";
+    out += tnef_base64_lines(att.data);
+  }
+  out += "--" + boundary + "--\r\n";
+  return out;
+}
+
+// Decode PidTagAttachDataObject of an embedded message into a real .eml.
+// Returns null when the payload is not a nested TNEF stream (then the caller
+// does not claim message/rfc822).
+function tnef_decode_embedded_message(data) {
+  if (!data || data.length <= 16)
+    return null;
+
+  // Strip the IID_IMessage prefix; the nested TNEF stream follows it.
+  var nested = data.slice(16);
+  if (nested.length < 6 || GETINT32(nested, 0) != TNEF_SIGNATURE)
+    return null;
+  if (tnef_embedded_depth >= TNEF_EMBEDDED_MAX_DEPTH)
+    return null;
+
+  tnef_embedded_depth++;
+  try {
+    var files = [];
+    var nestedPkg = tnef_parse(
+      tnef_binary_stream(nested),
+      null,
+      {
+        onTnefFile: function (file_data, name, content_type, length, date) {
+          files.push({
+            data: file_data,
+            name: name,
+            type: content_type,
+            len: length,
+            date: date,
+          });
+        },
+      },
+      prefs,
+    );
+    if (!nestedPkg)
+      return null;
+    return tnef_assemble_embedded_eml(nestedPkg, files);
+  } finally {
+    tnef_embedded_depth--;
+  }
+}
+
 // Give a completed attachment its final name and MIME type:
-//   - an embedded message becomes message/rfc822 named "*.eml" (#96);
+//   - a decodable embedded message becomes a real message/rfc822 "*.eml" (#96);
 //   - otherwise a missing/generic type is derived from the extension (#111).
 function tnef_file_finalize(file) {
   var files = file.pkg ? file.pkg.files : null;
 
   if (tnef_file_is_embedded_message(file)) {
-    file.mime_type = "message/rfc822";
-    var base = file.name ? ("" + file.name) : tnef_file_munge_fname("", files, 0);
-    if (!/\.eml$/i.test(base))
-      base += ".eml";
-    file.name = tnef_file_unique_name(base, files);
-    return;
+    var eml = tnef_decode_embedded_message(file.data);
+    if (eml) {
+      file.data = eml;
+      file.len = eml.length;
+      file.mime_type = "message/rfc822";
+      var base = file.name ? ("" + file.name) : tnef_file_munge_fname("", files, 0);
+      if (!/\.eml$/i.test(base))
+        base += ".eml";
+      file.name = tnef_file_unique_name(base, files);
+      return;
+    }
+    // Not a decodable embedded message: leave the type to the extension rule.
   }
 
   file.mime_type = tnef_resolve_content_type(file.mime_type, file.name);
@@ -1123,7 +1354,17 @@ TnefPackage.prototype = {
   cur_attr: null,
   num_body_parts: 0,
   msg_header: null,
-  code_page: 0
+  code_page: 0,
+  subject: null,
+  sender_name: null,
+  sender_email: null,
+  display_to: null,
+  display_cc: null,
+  submit_time: null,
+  delivery_time: null,
+  body_text: null,
+  internet_cpid: 0,
+  from: null
 }
 
 //MessageBodyTypes {
@@ -1725,6 +1966,27 @@ function tnef_pack_handle_appt_data(pkg, mattrs, listener) {
   tnef_pack_handle_body_part(pkg, vcal_str, vcal_str.length, "text/calendar", listener);
 }
 
+// Capture the message-level properties an embedded message needs to be
+// rebuilt as a real .eml (headers and body) in tnef_assemble_embedded_eml().
+function tnef_pack_collect_metadata(pkg, mattrs) {
+  for (var i = 0; mattrs && mattrs[i]; i++) {
+    if (!mattrs[i].num_values || !mattrs[i].values)
+      continue;
+    switch (mattrs[i].name) {
+      case MAPI_SUBJECT: pkg.subject = pkg.subject || mattrs[i].values[0]; break;
+      case MAPI_SENDER_NAME: pkg.sender_name = pkg.sender_name || mattrs[i].values[0]; break;
+      case MAPI_SENDER_EMAIL_ADDRESS: pkg.sender_email = pkg.sender_email || mattrs[i].values[0]; break;
+      case MAPI_DISPLAY_TO: pkg.display_to = pkg.display_to || mattrs[i].values[0]; break;
+      case MAPI_DISPLAY_CC: pkg.display_cc = pkg.display_cc || mattrs[i].values[0]; break;
+      case MAPI_CLIENT_SUBMIT_TIME: pkg.submit_time = pkg.submit_time || mattrs[i].values[0]; break;
+      case MAPI_MESSAGE_DELIVERY_TIME: pkg.delivery_time = pkg.delivery_time || mattrs[i].values[0]; break;
+      case MAPI_BODY: pkg.body_text = pkg.body_text || mattrs[i].values[0]; break;
+      case MAPI_INTERNET_CPID: pkg.internet_cpid = mattrs[i].values[0]; break;
+      default: break;
+    }
+  }
+}
+
 // The entry point into this module. This parses an entire TNEF file.
 export function tnef_parse(instrm, msg_header, listener, _prefs) {
   prefs = _prefs;
@@ -1780,6 +2042,16 @@ export function tnef_parse(instrm, msg_header, listener, _prefs) {
       case LVL_MESSAGE:
         if (pkg.cur_attr.name == TNEF_ATTR_BODY) {
           tnef_pack_handle_text_attr(pkg, pkg.cur_attr, listener);
+        } else if (pkg.cur_attr.name == TNEF_ATTR_SUBJECT) {
+          if (!pkg.subject)
+            pkg.subject = String(pkg.cur_attr.buf).split("\0")[0];
+        } else if (pkg.cur_attr.name == TNEF_ATTR_FROM) {
+          if (!pkg.from)
+            pkg.from = String(pkg.cur_attr.buf).split("\0")[0];
+        } else if (pkg.cur_attr.name == TNEF_ATTR_DATE_SENT
+          && pkg.cur_attr.type == TNEF_DATE && pkg.cur_attr.len >= 14) {
+          if (!pkg.submit_time)
+            pkg.submit_time = tnef_attr_parse_date(pkg.cur_attr);
         } else if (pkg.cur_attr.name == TNEF_ATTR_MESSAGE_CLASS) {
           pkg.msg_class = pkg.cur_attr.buf;
         } else if (pkg.cur_attr.name == TNEF_ATTR_MAPI_PROPS) {
@@ -1787,6 +2059,8 @@ export function tnef_parse(instrm, msg_header, listener, _prefs) {
 
           if (mapi_attrs) {
             var has_contact_data = false;
+
+            tnef_pack_collect_metadata(pkg, mapi_attrs);
 
             if (prefs["attach_raw_mapi"])
               tnef_pack_handle_mapi_attrs(pkg, mapi_attrs, listener);
@@ -1853,6 +2127,6 @@ export function tnef_parse(instrm, msg_header, listener, _prefs) {
   if (pkg.cur_attr)
     pkg.cur_attr = null;
 
-  return (null);
+  return (pkg);
 }
 
