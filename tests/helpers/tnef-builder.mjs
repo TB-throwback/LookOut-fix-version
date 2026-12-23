@@ -63,6 +63,13 @@ const MAPI_MULTI_VALUE_FLAG = 0x1000;
 const MAPI_GUID_EXISTS_FLAG = 0x8000;
 const FILETIME_EPOCH_DIFF = 0x019db1ded53e8000n;
 
+export const PSETID_APPOINTMENT = {
+  data1: 0x00062002,
+  data2: 0,
+  data3: 0,
+  data4: [0xc0, 0, 0, 0, 0, 0, 0, 0x46],
+};
+
 function uint16(value) {
   return [value & 0xff, (value >>> 8) & 0xff];
 }
@@ -372,12 +379,7 @@ export function mapiScalarProperty(name, type, value) {
   ];
 }
 
-export function mapiNamedScalarProperty(
-  name,
-  type,
-  value,
-  { guid, names = [], numericName = name } = {},
-) {
+function namedPropertyHeader(name, type, { guid, names = [], numericName = name } = {}) {
   const bytes = [
     ...propertyHeader(name | MAPI_GUID_EXISTS_FLAG, type),
     ...guidBytes(guid),
@@ -393,7 +395,29 @@ export function mapiNamedScalarProperty(
     bytes.push(...uint32(numericName));
   }
 
+  return bytes;
+}
+
+export function mapiNamedScalarProperty(
+  name,
+  type,
+  value,
+  options = {},
+) {
+  const bytes = namedPropertyHeader(name, type, options);
   bytes.push(...mapiScalarPayload(type, value));
+  return bytes;
+}
+
+export function mapiNamedStringProperty(
+  name,
+  value,
+  { unicode = false, ...options } = {},
+) {
+  const type = unicode ? MAPI_TYPE.UNICODE_STRING : MAPI_TYPE.STRING;
+  const bytes = namedPropertyHeader(name, type, options);
+  const raw = unicode ? utf16le(`${value}\0`) : latin1(`${value}\0`);
+  bytes.push(...uint32(1), ...uint32(raw.length), ...padTo4(raw));
   return bytes;
 }
 

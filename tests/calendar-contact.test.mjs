@@ -4,10 +4,12 @@ import {
   buildTnef,
   MAPI_PROP,
   MAPI_TYPE,
+  mapiNamedStringProperty,
   mapiPropsAttribute,
   mapiScalarProperty,
   mapiStringProperty,
   messageClassAttribute,
+  PSETID_APPOINTMENT,
 } from "./helpers/tnef-builder.mjs";
 import { parseTnef } from "./helpers/parser-loader.mjs";
 
@@ -46,13 +48,15 @@ test("C02 appointment organizer and attendees emit expected roles and addresses"
         MAPI_PROP.SENDER_EMAIL_ADDRESS,
         "organizer@example.com",
       ),
-      mapiStringProperty(
+      mapiNamedStringProperty(
         MAPI_PROP.APPOINTMENT_REQUIRED_ATTENDEES,
         "Alice <alice@example.com>;Bob <bob@example.com>",
+        { guid: PSETID_APPOINTMENT },
       ),
-      mapiStringProperty(
+      mapiNamedStringProperty(
         MAPI_PROP.APPOINTMENT_OPTIONAL_ATTENDEES,
         "Carol <carol@example.com>",
+        { guid: PSETID_APPOINTMENT },
       ),
     ]),
   ]);
@@ -62,7 +66,9 @@ test("C02 appointment organizer and attendees emit expected roles and addresses"
   assert.equal(records.length, 1);
   const lines = Buffer.from(records[0].bytes).toString().split("\n");
   assert.ok(
-    lines.includes('ORGANIZER;CN="Organizer Name":mailto:organizer@example.com'),
+    lines.includes(
+      'ORGANIZER;PARTSTAT=ACCEPTED;ROLE=CHAIR;CN="Organizer Name":mailto:organizer@example.com',
+    ),
   );
   assert.ok(
     lines.includes(
