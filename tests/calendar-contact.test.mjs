@@ -184,3 +184,46 @@ test("C03 recurrence day rules and all-day dates encode correctly", async () => 
   assert.ok(allDayLines.includes("DTSTART;VALUE=DATE:20250102"));
   assert.ok(allDayLines.includes("DTEND;VALUE=DATE:20250103"));
 });
+
+test("C05 contact data emits a vCard with supported fields", async () => {
+  const input = buildTnef([
+    mapiPropsAttribute([
+      mapiStringProperty(MAPI_PROP.SENDER_SEARCH_KEY, "Alice Example"),
+      mapiStringProperty(MAPI_PROP.COMPANY_NAME, "Example Corp"),
+      mapiStringProperty(MAPI_PROP.TITLE, "Engineer"),
+      mapiStringProperty(MAPI_PROP.CONTACT_BUSINESS_PHONE, "+1-555-0100"),
+      mapiStringProperty(MAPI_PROP.CONTACT_HOME_PHONE, "+1-555-0101"),
+      mapiStringProperty(MAPI_PROP.CONTACT_PRIMARY_PHONE, "+1-555-0102"),
+      mapiStringProperty(MAPI_PROP.CONTACT_BUSINESS_PHONE_2, "+1-555-0103"),
+      mapiStringProperty(MAPI_PROP.CONTACT_MOBILE_PHONE, "+1-555-0104"),
+      mapiStringProperty(MAPI_PROP.CONTACT_OTHER_PHONE, "+1-555-0105"),
+      mapiStringProperty(MAPI_PROP.CONTACT_BUSINESS_FAX, "+1-555-0106"),
+    ]),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].filename, "body_part_0.vcf");
+  assert.equal(records[0].contentType, "text/x-vcard");
+  assert.equal(
+    Buffer.from(records[0].bytes).toString(),
+    [
+      "BEGIN:VCARD",
+      "PRODID:-//Mozilla//Mozilla Mail//EN",
+      "VERSION:2.1",
+      "FN:Alice Example",
+      "ORG:Example Corp",
+      "TITLE:Engineer",
+      "TEL;TYPE=work,voice:+1-555-0100",
+      "TEL;TYPE=home,voice:+1-555-0101",
+      "TEL;TYPE=pref,voice:+1-555-0102",
+      "TEL;TYPE=work,voice:+1-555-0103",
+      "TEL;TYPE=voice:+1-555-0105",
+      "TEL;TYPE=cell,voice:+1-555-0104",
+      "TEL;TYPE=work,fax:+1-555-0106",
+      "END:VCARD",
+      "",
+    ].join("\n"),
+  );
+});
