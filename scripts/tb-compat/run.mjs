@@ -240,6 +240,39 @@ function tail(path, lines = 60) {
   return content.slice(-lines).join("\n");
 }
 
+// Terminate a (possibly wrapped) launch and release its stdio pipes.
+//
+// Spawns use `detached: true` so the whole process group can be killed; killing
+// only the direct child (e.g. `xvfb-run`) leaves Thunderbird alive, which keeps
+// the piped stdout/stderr open and hangs the run.
+export async function terminateProcess(proc, { graceMs = 1000 } = {}) {
+  if (!proc) {
+    return;
+  }
+  const signal = (sig) => {
+    try {
+      process.kill(-proc.pid, sig); // whole process group
+    } catch {
+      try {
+        proc.kill(sig);
+      } catch {
+        // already gone
+      }
+    }
+  };
+
+  if (proc.exitCode === null && proc.signalCode === null) {
+    signal("SIGTERM");
+    await new Promise((resolvePromise) => setTimeout(resolvePromise, graceMs));
+    if (proc.exitCode === null && proc.signalCode === null) {
+      signal("SIGKILL");
+    }
+  }
+
+  proc.stdout?.destroy();
+  proc.stderr?.destroy();
+}
+
 async function main() {
   const args = parseArgs(process.argv.slice(2));
   if (args.help) {
@@ -279,13 +312,17 @@ async function main() {
       launchArgs.push("--headless");
     }
 
-    const command = args.useXvfb ? "xvfb-run" : binary;
-    const commandArgs = args.useXvfb ? ["--auto-servernum", binary, ...launchArgs] : launchArgs;
+    // Headless Thunderbird needs no display; wrapping it in xvfb-run is both
+    // pointless and hard to terminate cleanly.
+    const useXvfb = args.useXvfb && !args.headless;
+    const command = useXvfb ? "xvfb-run" : binary;
+    const commandArgs = useXvfb ? ["--auto-servernum", binary, ...launchArgs] : launchArgs;
     console.log(`[tb-compat] launching: ${command} ${commandArgs.join(" ")}`);
 
     proc = spawn(command, commandArgs, {
       env: { ...process.env, MOZ_HEADLESS: args.headless ? "1" : process.env.MOZ_HEADLESS },
       stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
     });
     proc.stdout.on("data", (chunk) => { stdout += chunk; });
     proc.stderr.on("data", (chunk) => { stdout += chunk; });
@@ -316,13 +353,7 @@ async function main() {
     if (args.log) {
       writeFileSync(args.log, stdout);
     }
-    if (proc && proc.exitCode === null) {
-      proc.kill("SIGTERM");
-      await sleep(1000);
-      if (proc.exitCode === null) {
-        proc.kill("SIGKILL");
-      }
-    }
+    await terminateProcess(proc);
     if (args.keep) {
       console.log(`[tb-compat] kept ${workDir}`);
     } else {
@@ -333,7 +364,14 @@ async function main() {
   process.exitCode = result;
 }
 
-export { parseArgs, readAddonState, CHANNEL_URLS, readAddonId, fetchThunderbird, writeProfile };
+export {
+  parseArgs,
+  readAddonState,
+  CHANNEL_URLS,
+  readAddonId,
+  fetchThunderbird,
+  writeProfile,
+};
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   main();

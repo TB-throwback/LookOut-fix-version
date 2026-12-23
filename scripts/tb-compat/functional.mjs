@@ -32,6 +32,7 @@ import {
   parseArgs,
   readAddonId,
   readAddonState,
+  terminateProcess,
   writeProfile,
 } from "./run.mjs";
 import { MarionetteClient } from "./marionette.mjs";
@@ -297,6 +298,7 @@ Options:
     proc = spawn(command, commandArgs, {
       env: { ...process.env, MOZ_REMOTE_ALLOW_SYSTEM_ACCESS: "1" },
       stdio: ["ignore", "pipe", "pipe"],
+      detached: true,
     });
     proc.stdout.on("data", (chunk) => {
       tbOutput += chunk;
@@ -378,11 +380,7 @@ Options:
       await client.quit().catch(() => {});
       client.close();
     }
-    if (proc && proc.exitCode === null) {
-      proc.kill("SIGTERM");
-      await sleep(1000);
-      if (proc.exitCode === null) proc.kill("SIGKILL");
-    }
+    await terminateProcess(proc);
     if (args.keep) {
       console.log(`[tb-functional] kept ${workDir}`);
     } else {

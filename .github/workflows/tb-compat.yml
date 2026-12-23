@@ -98,9 +98,9 @@ jobs:
         env:
           TB_VERSION: ${{ inputs.version }}
         run: |
-          args=(--channel "${{ matrix.channel }}" --log "tb-compat-${{ matrix.channel }}.log")
+          args=(--channel "${{ matrix.channel }}" --no-xvfb --log "tb-compat-${{ matrix.channel }}.log")
           if [ -n "$TB_VERSION" ]; then args+=(--version "$TB_VERSION"); fi
-          npm run tb:compat -- "${args[@]}"
+          timeout 600 npm run tb:compat -- "${args[@]}"
 
       - name: Upload Thunderbird log
         if: always()
@@ -150,9 +150,9 @@ jobs:
         env:
           TB_VERSION: ${{ inputs.version }}
         run: |
-          args=(--channel "${{ matrix.channel }}" --relax-max-version --log "tb-compat-${{ matrix.channel }}-unbounded.log")
+          args=(--channel "${{ matrix.channel }}" --relax-max-version --no-xvfb --log "tb-compat-${{ matrix.channel }}-unbounded.log")
           if [ -n "$TB_VERSION" ]; then args+=(--version "$TB_VERSION"); fi
-          npm run tb:compat -- "${args[@]}"
+          timeout 600 npm run tb:compat -- "${args[@]}"
 
       - name: Upload Thunderbird log
         if: always()
@@ -204,7 +204,7 @@ jobs:
         run: |
           args=(--channel "${{ matrix.channel }}" --relax-max-version --timeout 180 --log "tb-functional-${{ matrix.channel }}.log")
           if [ -n "$TB_VERSION" ]; then args+=(--version "$TB_VERSION"); fi
-          npm run tb:functional -- "${args[@]}"
+          timeout 900 npm run tb:functional -- "${args[@]}"
 
       - name: Upload Thunderbird log
         if: always()
