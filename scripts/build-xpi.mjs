@@ -82,6 +82,6 @@ export function buildXpi(outputPath = DEFAULT_OUTPUT, { relaxMaxVersion = false 
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const outputPath = buildXpi();
+  const outputPath = buildXpi(process.argv[2] ? resolve(process.argv[2]) : DEFAULT_OUTPUT);
   console.log(`Built ${relative(REPO_ROOT, outputPath)}`);
 }
