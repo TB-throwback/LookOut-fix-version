@@ -496,7 +496,10 @@ function tnef_file_add_mapi_attrs(file, files, pkg, attrs) {
     if (attrs[i].num_values) {
       switch (attrs[i].name) {
         case MAPI_ATTACH_LONG_FILENAME:
-          file.name = tnef_file_munge_fname(attrs[i].values[0], files, null);
+          // PT_STRING8 names are still raw OEM codepage bytes; PT_UNICODE names
+          // were already decoded by mapi_attr_read() and must not be converted.
+          file.name = tnef_file_munge_fname(attrs[i].values[0], files,
+            attrs[i].type == MAPI_STRING ? pkg.code_page : null);
           break;
 
         case MAPI_ATTACH_DATA_OBJ:

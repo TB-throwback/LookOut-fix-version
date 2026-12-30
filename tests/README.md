@@ -112,7 +112,7 @@ How TNEF attachment attributes become output records.
 | E02 | Multiple attachments keep source order and independent metadata. |
 | E03 | Duplicate filenames get deterministic unique names (`report.txt0`). |
 | E04 | Empty filename attributes fall back to `tnef-part-N`. |
-| E05 | Attachment filenames are decoded using the declared OEM codepage. |
+| E05 | Attachment filenames, including 8-bit long filenames (#173), are decoded using the declared OEM codepage. |
 | E06 | `disable_filename_character_set` bypasses codepage conversion. |
 | E07 | The wrapper keeps long Unicode basenames and strips directory parts. |
 | E08 | The attachment callback exposes the declared date and metadata. |
