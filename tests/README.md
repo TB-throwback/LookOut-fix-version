@@ -110,7 +110,7 @@ How TNEF attachment attributes become output records.
 | --- | --- |
 | E01 | A minimal attachment carries data, filename, and MIME type. |
 | E02 | Multiple attachments keep source order and independent metadata. |
-| E03 | Duplicate filenames get deterministic unique names (`report.txt0`). |
+| E03 | Duplicate filenames get deterministic unique names that keep the extension (`report0.txt`). |
 | E04 | Empty filename attributes fall back to `tnef-part-N`. |
 | E05 | Attachment filenames are decoded using the declared OEM codepage. |
 | E06 | `disable_filename_character_set` bypasses codepage conversion. |

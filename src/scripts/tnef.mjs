@@ -351,11 +351,7 @@ function tnef_file_munge_fname(fname, files, code_page) {
         tnef_log_msg("Lookout: failed to convert file name from charset: " + charset + e, 4);
       }
     }
-    file = fname;
-    while (tnef_file_name_used(file, files)) {
-      file = fname + count;
-      count++;
-    }
+    file = tnef_file_unique_name(fname, files);
   }
 
   return (file.split("\0").join(''));

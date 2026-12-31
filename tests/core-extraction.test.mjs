@@ -99,11 +99,12 @@ test("E03 duplicate filenames receive deterministic unique names", async () => {
   const firstRun = await parseTnef(input);
   const secondRun = await parseTnef(input);
 
-  // A duplicate name is disambiguated by appending an index; the first claimant
-  // keeps the original name. Parsing the same input twice must be identical.
+  // A duplicate name is disambiguated by an index placed before the extension;
+  // the first claimant keeps the original name. Parsing the same input twice
+  // must be identical.
   assert.deepEqual(
     firstRun.map((record) => record.filename),
-    ["report.txt", "report.txt0"],
+    ["report.txt", "report0.txt"],
   );
   assert.deepEqual(
     secondRun.map((record) => record.filename),
@@ -137,7 +138,26 @@ test("E03 regression: rich-message attribute order does not invent filename suff
   const duplicateRecords = await parseTnef(duplicates);
   assert.deepEqual(
     duplicateRecords.map((record) => record.filename),
-    ["report.pdf", "report.pdf0"],
+    ["report.pdf", "report0.pdf"],
+  );
+});
+
+test("E03 regression: a renamed duplicate keeps its extension and MIME type", async () => {
+  const input = buildTnef([
+    ...attachmentAttributes({ filename: "report.pdf", data: "first" }),
+    ...attachmentAttributes({ filename: "report.pdf", data: "second" }),
+    ...attachmentAttributes({ filename: "report.pdf", data: "third" }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.deepEqual(
+    records.map((record) => record.filename),
+    ["report.pdf", "report0.pdf", "report1.pdf"],
+  );
+  assert.deepEqual(
+    records.map((record) => record.contentType),
+    ["application/pdf", "application/pdf", "application/pdf"],
   );
 });
 
