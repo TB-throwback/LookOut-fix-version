@@ -613,6 +613,7 @@ export function attachmentAttributes({
   data = [],
   includeFilename = true,
   longFilename,
+  longFilenameBytes,
   mimeType,
 } = {}) {
   const attributes = [
@@ -631,6 +632,15 @@ export function attachmentAttributes({
         unicode: true,
       }),
     );
+  } else if (longFilenameBytes) {
+    // 8-bit (PT_STRING8) variant: raw OEM codepage bytes plus the terminator.
+    mapiProperties.push(
+      mapiBinaryProperty(
+        MAPI_PROP.ATTACH_LONG_FILENAME,
+        [...longFilenameBytes, 0],
+        MAPI_TYPE.STRING,
+      ),
+    );
   }
   if (mimeType) {
     mapiProperties.push(
@@ -648,7 +658,7 @@ export function attachmentAttributes({
     );
   }
 
-  if (includeFilename && !longFilename) {
+  if (includeFilename && !longFilename && !longFilenameBytes) {
     const bytes = filenameBytes ?? (filename ? latin1(filename) : []);
     attributes.push(
       tnefAttribute(

@@ -208,6 +208,37 @@ test("E05 codepage-decoded attachment filename is returned as Unicode", async ()
   assert.equal(Buffer.from(records[0].bytes).toString(), "contents");
 });
 
+test("E05 regression: 8-bit long filename is decoded using the OEM codepage (#173)", async () => {
+  // Shift_JIS bytes of "日本語.pdf" in a PT_STRING8 ATTACH_LONG_FILENAME.
+  const input = buildTnef([
+    codepageAttribute(932),
+    ...attachmentAttributes({
+      longFilenameBytes: [
+        0x93, 0xfa, 0x96, 0x7b, 0x8c, 0xea, ...latin1(".pdf"),
+      ],
+      data: "contents",
+    }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].filename, "日本語.pdf");
+});
+
+test("E05 regression: Unicode long filename is not converted again", async () => {
+  // "Año.pdf" is already decoded; CP932 would turn its 0xF1 into garbage.
+  const input = buildTnef([
+    codepageAttribute(932),
+    ...attachmentAttributes({ longFilename: "Año.pdf", data: "contents" }),
+  ]);
+
+  const records = await parseTnef(input);
+
+  assert.equal(records.length, 1);
+  assert.equal(records[0].filename, "Año.pdf");
+});
+
 test("E06 disable_filename_character_set bypasses codepage conversion", async () => {
   const input = buildTnef([
     codepageAttribute(1252),
